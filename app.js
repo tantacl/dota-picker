@@ -295,7 +295,8 @@
     return `
       <div class="portrait">
         <img class="hero-img" src="${imgCrop(h.key)}" alt="${esc(h.name)}" onerror="this.onerror=null;this.src='${imgWide(h.key)}'">
-        ${pick.mine ? '<span class="minetag">Your Pick</span>' : pick.ok ? '' : '<span class="offtag">Doesn\'t match filters</span>'}
+        <span class="picktag">Your Pick</span><span class="benchtag">Not Picking</span>
+        ${pick.mine ? '<span class="addtag">Added by You</span>' : pick.ok ? '' : '<span class="offtag">Doesn\'t match filters</span>'}
         <div class="nameplate">
           <span class="hname">${esc(h.name)}</span>
           <span class="attr ${h.attr}"><i></i>${ATTR[h.attr]} · <em class="atk" data-atk="${h.attack}">${h.attack === 'melee' ? 'Melee' : 'Ranged'}</em></span>
@@ -521,6 +522,7 @@
   }
   // ---------- Draft Helper ----------
   const TEAM_COLORS = ['#3375ff', '#66ffbf', '#bf00bf', '#f3f00b'];
+  const MY_COLOR = '#6ca0ff';   // your own hero (Ctrl+click a result card)
   function slotHTML(k, i, color) {
     const h = k && byKey[k];
     return `<div class="myslot${h ? ' filled' : ''}" data-i="${i}"${color ? ` style="--tc:${color}"` : ''}>
@@ -545,11 +547,17 @@
   }
   function renderTeam() {
     renderEnemy();
-    $('teamSlots').innerHTML = state.team.map((k, i) => slotHTML(k, i, TEAM_COLORS[i])).join('');
-    const team = state.team.map(k => k && byKey[k]);
+    const mineKey = document.querySelector('#results .card.chosen')?.dataset.k;
+    const mine = mineKey && byKey[mineKey];
+    $('teamSlots').innerHTML = state.team.map((k, i) => slotHTML(k, i, TEAM_COLORS[i])).join('') +
+      `<div class="myslot yourhero${mine ? ' filled' : ''}" style="--tc:${MY_COLOR}">${mine
+        ? `<span class="pickbtn"><img src="${imgIcon(mine.key)}" alt=""><span>${esc(mine.name)} <small>Your Pick</small></span></span><button class="clear" aria-label="Remove your pick" title="Remove">✕</button>`
+        : '<span class="pickbtn"><span class="ph">Ctrl+click a result card to add your hero</span></span>'}</div>`;
+    const team = [...state.team.map(k => k && byKey[k]), mine || null];
+    const colors = [...TEAM_COLORS, MY_COLOR];
     const heroes = team.filter(Boolean);
     const count = heroes.length;
-    const max = state.team.length * 5;
+    const max = (state.team.length + (mine ? 1 : 0)) * 5;
     teamNeeds = { roles: [], attack: null };
     if (!count) {
       $('teamAttack').hidden = true;
@@ -564,7 +572,7 @@
       const cls = avg >= STRONG_AVG ? ' strong' : avg <= WEAK_AVG ? ' weak' : '';
       if (cls === ' weak') teamNeeds.roles.push(i);
       const segs = team.map((h, j) => h && h.roles[i]
-        ? `<i style="width:${(h.roles[i] / max) * 100}%;background:${TEAM_COLORS[j]}" title="${esc(h.name)}: ${r} ${h.roles[i]}"></i>` : '').join('');
+        ? `<i style="width:${(h.roles[i] / max) * 100}%;background:${colors[j]}" title="${esc(h.name)}: ${r} ${h.roles[i]}"></i>` : '').join('');
       return `<div class="trow${cls}" title="${r}: ${cls ? (cls === ' strong' ? 'strong' : 'weak') + ', ' : ''}average ${avg.toFixed(1)} per hero, total ${t}/${max}">
         <span class="tname">${r}</span>
         <span class="tbar">${segs}</span>
@@ -576,7 +584,8 @@
     // Melee vs ranged balance.
     const melee = heroes.filter(h => h.attack === 'melee').length;
     const ranged = count - melee;
-    const want = melee >= 3 ? 'ranged' : null;
+    // Only a hint while you are still choosing: 3+ melee teammates suggests a ranged pick.
+    const want = !mine && heroes.filter(h => h.attack === 'melee').length >= 3 ? 'ranged' : null;
     const tip = want ? 'Consider a ranged hero' : '';
     teamNeeds.attack = want;
     const icons = type => heroes.filter(h => h.attack === type)
@@ -604,7 +613,7 @@
     let changedLayout = false;
     document.querySelectorAll('#results .card').forEach(card => {
       const old = card.querySelector('.counter-note');
-      const why = card.classList.contains('spinning') ? [] : counterReasons(byKey[card.dataset.k]);
+      const why = card.matches('.spinning, .benched') ? [] : counterReasons(byKey[card.dataset.k]);
       const html = why.length ? why.map(w => `<div>${w}</div>`).join('') : '';
       if ((old ? old.innerHTML : '') === html) return;
       changedLayout = true;
@@ -618,7 +627,7 @@
   function placeTags() {
     document.querySelectorAll('#results .card').forEach(card => {
       const note = card.querySelector('.counter-note');
-      card.querySelectorAll('.minetag, .offtag').forEach(t => { t.style.top = note ? note.offsetHeight + 8 + 'px' : ''; });
+      card.querySelectorAll('.picktag, .benchtag, .addtag, .offtag').forEach(t => { t.style.top = note ? note.offsetHeight + 8 + 'px' : ''; });
     });
   }
 
@@ -642,9 +651,10 @@
     const comp = compositionFits(h, enemies);
     // A strong counter: beats at least one enemy hero, or fits two or more gaps in their lineup.
     if (!direct.length && comp.length < 2) return [];
-    const lines = direct.map(d => `<b>vs ${esc(d.e.name)}:</b> ${esc(d.why)}`);
+    const lines = direct.map(d => `<b>Counters ${esc(d.e.name)}:</b> ${esc(d.why === 'STATS'
+      ? `${d.e.name} wins less against ${h.name} than almost any other hero (high-MMR stats, 7.41–7.42)` : d.why)}`);
     if (lines.length > 2) lines.splice(1, lines.length - 1, `<b>Also counters</b> ${direct.slice(1).map(d => esc(d.e.name)).join(', ')}`);
-    return [...lines, ...comp.map(c => `<b>Lineup:</b> ${esc(c)}`)].slice(0, 2);
+    return [...lines, ...comp.map(c => `<b>Vs their lineup:</b> ${esc(c)}`)].slice(0, 2);
   }
 
   // What hero h could do against the enemy's overall role makeup.
@@ -809,11 +819,47 @@
     });
     $('teamSlots').addEventListener('click', e => {
       const slot = e.target.closest('.myslot');
-      if (!slot) return;
+      if (!slot || slot.classList.contains('yourhero')) return;
       const i = +slot.dataset.i;
       if (e.target.closest('.clear')) { state.team[i] = null; save(); renderTeam(); return; }
       openChooser('team', i);
     });
+    // Result cards: click = not picking this hero (toggle); Ctrl+click (or long-press) = your pick for the game.
+    function toggleCard(card, choose) {
+      if (rolling || !card || card.classList.contains('spinning')) return;
+      if (choose) {
+        const was = card.classList.contains('chosen');
+        document.querySelectorAll('#results .card.chosen').forEach(c => c.classList.remove('chosen'));
+        if (!was) card.classList.remove('benched');
+        card.classList.toggle('chosen', !was);
+      } else {
+        card.classList.remove('chosen');
+        card.classList.toggle('benched');
+      }
+      renderTeam();
+    }
+    $('results').addEventListener('click', e => {
+      if (longPressed) { longPressed = false; return; }
+      toggleCard(e.target.closest('.card'), e.ctrlKey || e.metaKey);
+    });
+    let pressTimer = 0, longPressed = false;
+    $('results').addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch') return;
+      longPressed = false;
+      const card = e.target.closest('.card');
+      pressTimer = setTimeout(() => { longPressed = true; toggleCard(card, true); navigator.vibrate?.(30); }, 550);
+    });
+    ['pointerup', 'pointercancel', 'pointermove'].forEach(t => $('results').addEventListener(t, e => {
+      if (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(pressTimer);
+    }));
+    $('results').addEventListener('contextmenu', e => { if (longPressed) e.preventDefault(); });
+    $('teamSlots').addEventListener('click', e => {
+      if (e.target.closest('.yourhero .clear')) {
+        document.querySelectorAll('#results .card.chosen').forEach(c => c.classList.remove('chosen'));
+        renderTeam();
+      }
+    });
+
     $('enemySlots').addEventListener('click', e => {
       const slot = e.target.closest('.myslot');
       if (!slot) return;

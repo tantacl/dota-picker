@@ -1,7 +1,7 @@
 // Counterpick data for the Draft Helper.
-// Built from long-standing, widely known Dota 2 matchups, checked against recent counter lists
-// (STRATZ / Dota2ProTips Divine–Immortal data for Largo and Kez, 7.41f). Bex & Bogg is too new for
-// reliable data, so they only get general advice.
+// Built from long-standing, widely known Dota 2 matchups, plus recent high-MMR (Divine–Immortal) matchup
+// stats from Dota2ProTips / STRATZ for patches 7.41f–7.42a, and early Bex & Bogg guides (Escorenews, games.gg).
+// 'STATS' in PAIRS means "a hardest matchup in recent high-MMR stats"; the app writes that sentence out.
 //
 // TOOLS: what each hero brings. WEAK: which tools hurt an enemy hero, and why (shown on the card).
 // PAIRS: specific hard counters that the tools don't capture.
@@ -40,7 +40,7 @@ window.COUNTER_WEAK = {
   bane: {},
   batrider: { silence: 'Silences stop his Blink + Flaming Lasso' },
   beastmaster: { aoe: 'AoE clears his boar and hawk' },
-  bex: { lockdown: 'Lockdown catches the duo out of position', burst: 'Burst kills them before they get value' },
+  bex: { vsmagic: 'Madness and their spells don\'t pierce spell immunity', silence: 'Silences interrupt their 4-second Shriek channel', lockdown: 'Stuns interrupt their 4-second Shriek channel', gapclose: 'No escape outside their ultimate' },
   bloodseeker: { lockdown: 'Disables stop him chasing low-HP targets' },
   bounty_hunter: { detect: 'True sight catches him in Shadow Walk' },
   brewmaster: { burst: 'Burst kills him before Primal Split' },
@@ -77,9 +77,9 @@ window.COUNTER_WEAK = {
   jakiro: {},
   juggernaut: { lockdown: 'Disables catch him once Blade Fury ends' },
   keeper_of_the_light: {},
-  kez: { vsattack: 'He relies on physical damage, which this hero blunts' },
+  kez: { vsattack: 'Kez relies on physical damage, which this pick blunts' },
   kunkka: { silence: 'Silences stop his X Marks + Torrent combo' },
-  largo: { silence: 'Silences stop his songs', lockdown: 'He struggles to escape after the laning stage' },
+  largo: { silence: 'Silences stop Largo\'s songs' },
   legion_commander: { silence: 'Silences stop her Blink + Duel' },
   leshrac: { silence: 'Silences stop his spell output' },
   lich: {},
@@ -108,7 +108,7 @@ window.COUNTER_WEAK = {
   oracle: { silence: 'Silences stop False Promise saves' },
   obsidian_destroyer: { manaburn: 'Mana burn cuts his mana-based damage', gapclose: 'Immobile, easy to dive' },
   pangolier: { silence: 'Silences stop Rolling Thunder' },
-  phantom_assassin: { lockdown: 'Disables stop her before she Blinks in', vsattack: 'Her crits are blunted by this hero' },
+  phantom_assassin: { lockdown: 'Disables stop her before she Blinks in', vsattack: 'This pick blunts Phantom Assassin\'s crits' },
   phantom_lancer: { aoe: 'AoE clears his illusions' },
   phoenix: { antiheal: 'Anti-heal stops Supernova and Sun Ray heals' },
   primal_beast: { silence: 'Silences stop Onslaught' },
@@ -140,13 +140,13 @@ window.COUNTER_WEAK = {
   tidehunter: { break: 'Break turns off Kraken Shell' },
   shredder: { silence: 'Silences stop Timber Chain escapes' },
   tinker: { gapclose: 'Divers catch him between Rearms' },
-  tiny: { vsattack: 'His huge right-clicks are blunted by this hero' },
+  tiny: { vsattack: 'This pick blunts Tiny\'s huge right-clicks' },
   treant: {},
-  troll_warlord: { vsattack: 'His attack-speed fights are blunted by this hero', lockdown: 'Disables let you kite out Battle Trance' },
+  troll_warlord: { vsattack: 'This pick blunts Troll\'s attack-speed fights', lockdown: 'Disables let you kite out Battle Trance' },
   tusk: { silence: 'Silences stop Snowball initiation' },
   abyssal_underlord: {},
   undying: { aoe: 'AoE clears his zombies and Tombstone' },
-  ursa: { vsattack: 'He lives on right-clicks, which this hero blunts', lockdown: 'Disables stop Enrage burst' },
+  ursa: { vsattack: 'This pick blunts Ursa\'s right-clicks', lockdown: 'Disables stop Enrage burst' },
   vengefulspirit: {},
   venomancer: {},
   viper: {},
@@ -162,18 +162,33 @@ window.COUNTER_WEAK = {
 };
 
 window.COUNTER_PAIRS = {
-  legion_commander: { oracle: 'False Promise saves her Duel target', dazzle: 'Shallow Grave saves her Duel target', abaddon: 'Aphotic Shield breaks her Duel' },
+  // Mechanics
+  legion_commander: { oracle: 'False Promise saves the hero Legion Commander Duels', dazzle: 'Shallow Grave saves the hero Legion Commander Duels', abaddon: 'Aphotic Shield breaks Legion Commander\'s Duel' },
   bloodseeker: { oracle: 'Fortune\'s End and False Promise undo Rupture' },
-  huskar: { viper: 'Nethertoxin breaks Berserker\'s Blood' },
-  largo: { undying: 'One of his worst matchups in high-MMR data', earthshaker: 'One of his worst matchups in high-MMR data', antimage: 'One of his worst matchups in high-MMR data' },
-  kez: { ogre_magi: 'One of his worst matchups (7.41f high-MMR data)', shadow_shaman: 'Hex and Shackles lock him down (7.41f data)', terrorblade: 'One of his worst matchups (7.41f high-MMR data)' },
-  ringmaster: { morphling: 'One of his worst matchups in high-MMR data', phoenix: 'One of his worst matchups in high-MMR data' },
-  treant: { shredder: 'Cuts down his trees and shreds Living Armor' },
-  pudge: { life_stealer: 'Rage ignores his Hook' },
-  phantom_lancer: { earthshaker: 'Aftershock and Echo Slam punish his illusions' },
-  meepo: { winter_wyvern: 'Winter\'s Curse makes Meepos kill each other' },
-  medusa: { antimage: 'Mana Break burns through Mana Shield' },
-  skeleton_king: { antimage: 'Mana Break stops Reincarnation' },
-  spectre: { ancient_apparition: 'Ice Blast stops her Dispersion regen' },
-  alchemist: { ancient_apparition: 'Ice Blast cancels Chemical Rage' },
+  huskar: { viper: 'Nethertoxin breaks Berserker\'s Blood', monkey_king: 'STATS', venomancer: 'STATS', pugna: 'STATS', hoodwink: 'STATS' },
+  treant: { shredder: 'Timbersaw cuts down the trees Treant needs and shreds Living Armor' },
+  pudge: { life_stealer: 'Rage makes Lifestealer immune to Pudge\'s Hook' },
+  meepo: { winter_wyvern: 'Winter\'s Curse makes the Meepos attack each other' },
+  medusa: { antimage: 'Mana Break burns through Mana Shield', centaur: 'STATS', rubick: 'STATS', doom_bringer: 'STATS', nevermore: 'STATS', ogre_magi: 'STATS' },
+  skeleton_king: { antimage: 'Mana Break leaves Wraith King without mana to Reincarnate' },
+  alchemist: { ancient_apparition: 'Ice Blast cancels Chemical Rage healing' },
+  tiny: {
+    necrolyte: 'Reaper\'s Scythe punishes Tiny\'s huge HP pool',
+    enchantress: 'Impetus deals pure damage that ignores Tiny\'s armor',
+    slardar: 'Corrosive Haze strips the armor Tiny relies on',
+    juggernaut: 'Blade Fury blocks Tiny\'s magic burst',
+    bristleback: 'Bristleback harasses Tiny off his farm and tanks his hits',
+  },
+  bex: { abaddon: 'Aphotic Shield strongly dispels Madness', oracle: 'False Promise strongly dispels Madness' },
+  // Recent high-MMR stats (7.41f–7.42a)
+  largo: { undying: 'STATS', earthshaker: 'STATS', antimage: 'STATS' },
+  kez: { ogre_magi: 'STATS', shadow_shaman: 'STATS', terrorblade: 'STATS' },
+  ringmaster: { morphling: 'STATS', phoenix: 'STATS' },
+  faceless_void: { ringmaster: 'STATS', night_stalker: 'STATS', doom_bringer: 'STATS' },
+  spectre: { undying: 'STATS', nyx_assassin: 'STATS', jakiro: 'STATS', ancient_apparition: 'Ice Blast stops Spectre\'s Dispersion sustain' },
+  phantom_lancer: { bane: 'STATS', queenofpain: 'STATS', puck: 'STATS', shadow_demon: 'STATS', batrider: 'STATS', earthshaker: 'Aftershock and Echo Slam punish Phantom Lancer\'s illusions' },
+  invoker: { puck: 'STATS', void_spirit: 'STATS', pangolier: 'STATS', kez: 'STATS', furion: 'STATS', treant: 'STATS' },
+  shredder: { bane: 'STATS', skeleton_king: 'STATS', nyx_assassin: 'STATS', bounty_hunter: 'STATS', largo: 'STATS', doom_bringer: 'Doom shuts off Timbersaw\'s whole kit' },
+  shadow_shaman: { terrorblade: 'STATS', meepo: 'STATS', skeleton_king: 'STATS' },
+  lone_druid: { keeper_of_the_light: 'STATS', winter_wyvern: 'STATS' },
 };
