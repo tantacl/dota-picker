@@ -91,13 +91,37 @@
       <div id="mySlots" class="myslots"></div>
     </section>
 
-    <div id="notice" class="notice" hidden></div>
-    <div id="results" class="results">
-      <div class="empty">
-        <p>Set your filters, choose how many heroes, then press <strong>Roll the Heroes</strong>.</p>
-        <p class="muted">Tip: press <kbd>Space</kbd> or <kbd>Enter</kbd> to roll.</p>
-      </div>
+    <div class="results-bar" id="resultsBar">
+      <button class="btn" id="backBtn">← Return to Roll Menu</button>
+      <button class="btn roll again" id="againBtn"><span>Roll Again</span></button>
+      <div class="progress" id="rollProgress" hidden><i></i></div>
+      <button class="btn ghost" id="toDraft">Draft Helper ↓</button>
     </div>
+
+    <section id="prevRoll" class="prev-roll" hidden>
+      <div class="prev-head">
+        <h2>Last Roll</h2>
+        <button class="btn ghost" id="prevShow">Show the Results</button>
+      </div>
+      <div id="prevList" class="prev-list"></div>
+    </section>
+
+    <div id="notice" class="notice" hidden></div>
+    <div id="emptyState" class="empty">
+      <p>Set your filters, choose how many heroes, then press <strong>Roll the Heroes</strong>.</p>
+      <p class="muted">Tip: press <kbd>Space</kbd> or <kbd>Enter</kbd> to roll.</p>
+    </div>
+    <div id="results" class="results"></div>
+
+    <section id="draft" class="draft">
+      <div class="draft-head">
+        <h2>Draft Helper</h2>
+        <span class="hint">Enter your team's heroes to see its combined Hero Roles</span>
+        <button class="btn ghost" id="teamClear">Clear the Team</button>
+      </div>
+      <div id="teamSlots" class="myslots team-slots"></div>
+      <div id="teamRoles" class="team-roles"></div>
+    </section>
   </main>
 </div>
 

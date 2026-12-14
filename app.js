@@ -8,11 +8,11 @@
 
   const ROLES = ['Carry', 'Support', 'Nuker', 'Disabler', 'Durable', 'Escape', 'Pusher', 'Initiator'];
   const POSITIONS = [
-    { name: 'Safe Lane', n: 1 },
-    { name: 'Mid', n: 2 },
-    { name: 'Off Lane', n: 3 },
-    { name: 'Roaming Support', n: 4 },
-    { name: 'Hard Support', n: 5 },
+    { name: 'Safe Lane', short: 'Safe', n: 1 },
+    { name: 'Mid', short: 'Mid', n: 2 },
+    { name: 'Off Lane', short: 'Off', n: 3 },
+    { name: 'Roaming Support', short: 'Roam', n: 4 },
+    { name: 'Hard Support', short: 'Hard', n: 5 },
   ];
   const ATTR = { str: 'Strength', agi: 'Agility', int: 'Intelligence', all: 'Universal' };
   const MAX_COUNT = 30;
@@ -32,6 +32,7 @@
     suspense: true,
     myPickCount: 2,         // 1-5 slots for heroes you choose yourself
     myPicks: [null, null, null, null, null],
+    team: [null, null, null, null, null],   // Draft Helper
   };
 
   function load() {
@@ -46,6 +47,7 @@
       }
       if (typeof s.suspense === 'boolean') state.suspense = s.suspense;
       if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
+      if (Array.isArray(s.team)) state.team = [0, 1, 2, 3, 4].map(i => (byKey[s.team[i]] ? s.team[i] : null));
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
@@ -216,7 +218,7 @@
     syncPool();
     $('count').value = state.count;
     renderMySlots();
-    if ($('weightsDialog').open) renderWeights();
+    if ($('weightsDialog').open) updateWeightRows();
   }
 
   // ---------- Results ----------
@@ -232,11 +234,12 @@
     const posIdx = ctx.positions.length ? ctx.positions : POSITIONS.map((_, i) => i);
     // "Either" logic: a hero passes if any selected position meets the threshold.
     const posPass = ctx.positions.some(i => h.pos[i] >= ctx.posThreshold);
+    const twoCol = posIdx.length >= 3;   // compact 2-column layout keeps cards short
     const posRows = posIdx.map(i => {
       const p = POSITIONS[i];
       const sel = ctx.positions.length > 0;
       const cls = !sel ? '' : !posPass ? 'miss' : h.pos[i] >= ctx.posThreshold ? 'hl' : '';
-      return `<div class="stat ${cls}" title="${p.name}: ${h.pos[i]}/5"><span>${p.n} · ${p.name}</span>${pips(h.pos[i])}</div>`;
+      return `<div class="stat ${cls}" title="${p.name}: ${h.pos[i]}/5"><span>${p.n} · ${twoCol ? p.short : p.name}</span>${pips(h.pos[i])}</div>`;
     }).join('');
     return `
       <div class="portrait">
@@ -255,7 +258,7 @@
         </div>
         <div>
           <div class="stat-title">${ctx.positions.length ? 'Selected Positions' : 'Ranked Positions'}</div>
-          <div class="stat-grid pos">${posRows}</div>
+          <div class="stat-grid${twoCol ? '' : ' pos'}">${posRows}</div>
         </div>
       </div>`;
   }
@@ -263,7 +266,9 @@
   function showNotice(res, n) {
     const el = $('notice');
     let msg = '';
-    if (res.picks.length < n) {
+    if (res.weighted === 0) {
+      msg = 'No heroes can be rolled: every hero has a weight of 0. Open Customize the Weights to add some back.';
+    } else if (res.picks.length < n) {
       msg = res.weighted === 1
         ? 'Only 1 hero has a weight above 0, so only 1 could be rolled.'
         : `Only ${res.weighted} heroes have a weight above 0, so only ${res.picks.length} could be rolled.`;
@@ -297,124 +302,203 @@
     // Your own picks: added after the rolls, never removed from the roll pool, so repeats are possible.
     const mine = state.myPicks.slice(0, state.myPickCount).filter(Boolean)
       .map(k => ({ hero: byKey[k], ok: true, mine: true, misses: [] }));
+    const all = [...res.picks, ...mine];
+    const prev = lastRoll;
+    const spin = state.suspense && res.picks.length > 0;
+
+    rolling = spin;
+    setMode(true);
     const results = $('results');
-    const np = res.picks.length + mine.length;
+    results.innerHTML = '';
+    const np = all.length;
     results.className = 'results' + (np === 1 ? ' n1' : np <= 3 ? ' few' : '');
     results.style.setProperty('--cols', np);
-    $('notice').hidden = true;
 
-    const mineCard = p => {
-      const c = document.createElement('article');
-      c.className = 'card mine revealed';
-      c.innerHTML = cardHTML(p, ctx);
-      return c;
-    };
-
-    if (!res.picks.length) {
-      results.innerHTML = '';
-      if (mine.length) mine.forEach(p => results.appendChild(mineCard(p)));
-      const note = $('notice');
-      note.hidden = false;
-      note.textContent = 'No heroes can be rolled: every hero has a weight of 0. Open Customize the Weights to add some back.';
-      return;
-    }
+    // Notice text is set now (so the layout is final) but only shown after the reveal.
+    showNotice(res, n);
+    $('notice').style.visibility = spin ? 'hidden' : '';
 
     // Start loading the result images right away so they are ready at reveal.
     res.picks.forEach(p => preload(imgCrop(p.hero.key)));
 
-    if (!state.suspense) {
-      results.innerHTML = '';
-      res.picks.forEach(p => {
-        const c = document.createElement('article');
-        c.className = 'card' + (p.ok ? '' : ' off');
-        c.innerHTML = cardHTML(p, ctx);
-        results.appendChild(c);
-      });
-      mine.forEach(p => results.appendChild(mineCard(p)));
-      showNotice(res, n);
-      return;
-    }
-
-    rolling = true;
-    const btn = $('rollBtn');
-    btn.disabled = true;
-    btn.classList.add('rolling');
-    btn.querySelector('span').textContent = 'Rolling…';
-
-    // Build spinning slots.
-    results.innerHTML = '<div class="progress"><i></i></div>';
-    const cards = res.picks.map(() => {
+    const cards = all.map(p => {
       const c = document.createElement('article');
-      c.className = 'card spinning';
-      c.innerHTML = `<div class="portrait"><div class="slot"><img alt=""><span></span></div></div>
-        <div class="stats"><div class="skeleton" style="width:60%"></div><div class="skeleton"></div><div class="skeleton" style="width:80%"></div></div>`;
+      c.className = cardClass(p) + (spin && !p.mine ? ' spinning' : '');
+      c.innerHTML = cardHTML(p, ctx);
+      if (spin && !p.mine) c.querySelector('.portrait').insertAdjacentHTML('beforeend', '<div class="slot"><img alt=""><span></span></div>');
       results.appendChild(c);
       return c;
     });
-    mine.forEach(p => results.appendChild(mineCard(p)));
-    const bar = results.querySelector('.progress i');
 
-    // Timing: all slots spin, then lock one after another. Last lock at ~2.6s (under 3s total).
-    const START = performance.now();
-    const TOTAL = 2600;
-    const FIRST = res.picks.length === 1 ? TOTAL : 1300;
-    const lockAt = res.picks.map((_, i) => res.picks.length === 1 ? TOTAL : FIRST + (TOTAL - FIRST) * (i / (res.picks.length - 1)));
-    const locked = res.picks.map(() => false);
-    const nextSwap = res.picks.map(() => 0);
-    const pool = HEROES;
+    // While the new heroes spin, keep the previous roll visible in compact form.
+    if (spin && prev) { renderPrev(prev); $('prevRoll').hidden = false; }
+    fitResults();
 
-    await new Promise(resolve => {
-      function frame(now) {
-        const t = now - START;
-        bar.style.width = Math.min(100, (t / TOTAL) * 100) + '%';
-        cards.forEach((c, i) => {
-          if (locked[i]) return;
-          if (t >= lockAt[i]) {
-            locked[i] = true;
-            const p = res.picks[i];
-            c.className = 'card revealed' + (p.ok ? '' : ' off');
-            c.innerHTML = cardHTML(p, ctx);
-            return;
-          }
-          // Slow down as the lock approaches.
-          const remain = lockAt[i] - t;
-          const interval = remain > 900 ? 55 : remain > 450 ? 100 : remain > 200 ? 170 : 240;
-          if (t >= nextSwap[i]) {
-            nextSwap[i] = t + interval;
-            const h = pool[(Math.random() * pool.length) | 0];
-            const im = c.querySelector('.slot img');
-            im.src = imgIcon(h.key);
-            c.querySelector('.slot span').textContent = h.name;
-          }
-        });
-        if (locked.every(Boolean)) resolve();
-        else requestAnimationFrame(frame);
-      }
-      requestAnimationFrame(frame);
-    });
+    if (spin) {
+      setRollButtons(true);
+      const bar = $('rollProgress').querySelector('i');
+      $('rollProgress').hidden = false;
+      const rolled = cards.slice(0, res.picks.length);
+      // Timing: all slots spin, then lock one after another. Last lock at ~2.6s (under 3s total).
+      const START = performance.now();
+      const TOTAL = 2600;
+      const FIRST = rolled.length === 1 ? TOTAL : 1300;
+      const lockAt = rolled.map((_, i) => rolled.length === 1 ? TOTAL : FIRST + (TOTAL - FIRST) * (i / (rolled.length - 1)));
+      const locked = rolled.map(() => false);
+      const nextSwap = rolled.map(() => 0);
 
-    results.querySelector('.progress')?.remove();
-    showNotice(res, n);
-    btn.disabled = false;
-    btn.classList.remove('rolling');
-    btn.querySelector('span').textContent = 'Roll the Heroes';
+      await new Promise(resolve => {
+        function frame(now) {
+          const t = now - START;
+          bar.style.width = Math.min(100, (t / TOTAL) * 100) + '%';
+          rolled.forEach((c, i) => {
+            if (locked[i]) return;
+            if (t >= lockAt[i]) {
+              locked[i] = true;
+              c.querySelector('.slot')?.remove();
+              c.className = cardClass(res.picks[i]) + ' revealed';
+              return;
+            }
+            // Slow down as the lock approaches.
+            const remain = lockAt[i] - t;
+            const interval = remain > 900 ? 55 : remain > 450 ? 100 : remain > 200 ? 170 : 240;
+            if (t >= nextSwap[i]) {
+              nextSwap[i] = t + interval;
+              const h = HEROES[(Math.random() * HEROES.length) | 0];
+              c.querySelector('.slot img').src = imgIcon(h.key);
+              c.querySelector('.slot span').textContent = h.name;
+            }
+          });
+          if (locked.every(Boolean)) resolve();
+          else requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      });
+      $('rollProgress').hidden = true;
+      setRollButtons(false);
+    }
+
+    $('notice').style.visibility = '';
+    $('prevRoll').hidden = true;
+    lastRoll = all.length ? { picks: all } : null;
     rolling = false;
+    fitResults();
   }
 
-  // ---------- Your Picks ----------
-  let chooseSlot = 0;
-  function renderMySlots() {
-    $('myCount').textContent = state.myPickCount;
-    $('mySlots').innerHTML = state.myPicks.slice(0, state.myPickCount).map((k, i) => {
-      const h = k && byKey[k];
-      return `<div class="myslot${h ? ' filled' : ''}" data-i="${i}">
-        <button class="pickbtn" aria-label="${h ? `Change ${esc(h.name)}` : 'Choose a hero'}">
-          ${h ? `<img src="${imgIcon(h.key)}" alt=""><span>${esc(h.name)}</span>` : '<span class="ph">+ Choose a Hero</span>'}
-        </button>
-        ${h ? `<button class="clear" aria-label="Remove ${esc(h.name)}" title="Remove">✕</button>` : ''}
+  const cardClass = p => 'card' + (p.mine ? ' mine' : p.ok ? '' : ' off');
+
+  function setRollButtons(busy) {
+    [['rollBtn', 'Roll the Heroes'], ['againBtn', 'Roll Again']].forEach(([id, label]) => {
+      const b = $(id);
+      b.disabled = busy;
+      b.classList.toggle('rolling', busy);
+      b.querySelector('span').textContent = busy ? 'Rolling…' : label;
+    });
+  }
+
+  // ---------- Results view ----------
+  let lastRoll = null;   // { picks } of the most recent roll
+
+  function setMode(resultsMode) {
+    document.body.classList.toggle('results-mode', resultsMode);
+    if (resultsMode) {
+      $('prevRoll').hidden = true;
+      window.scrollTo(0, 0);
+      renderTeam();
+    } else {
+      $('emptyState').hidden = !!lastRoll;
+      $('prevRoll').hidden = !lastRoll;
+      if (lastRoll) renderPrev(lastRoll);
+    }
+    fitResults();
+  }
+
+  function renderPrev(r) {
+    $('prevList').innerHTML = r.picks.map(p => {
+      const h = p.hero;
+      const top = ROLES.map((name, i) => ({ name, v: h.roles[i] })).sort((a, b) => b.v - a.v).slice(0, 3)
+        .map(x => `${x.name} ${x.v}`).join(' · ');
+      return `<div class="mini${p.mine ? ' mine' : p.ok ? '' : ' off'}" title="${esc(h.name)}">
+        <img src="${imgWide(h.key)}" alt="">
+        <div class="mini-body"><div class="mini-name">${esc(h.name)}</div><div class="mini-roles">${top}</div></div>
       </div>`;
     }).join('');
   }
+
+  // Size the result cards so every card fits on screen at once, as large as possible (desktop only).
+  function fitResults() {
+    const grid = $('results');
+    grid.style.gridTemplateColumns = '';
+    const cards = [...grid.querySelectorAll('.card')];
+    if (!document.body.classList.contains('results-mode') || window.innerWidth <= 860 || !cards.length) return;
+    const n = cards.length;
+    const ratio = 532 / 844;
+    const g = parseFloat(getComputedStyle(grid).columnGap) || 16;
+    const W = grid.clientWidth;
+    // Ignore the compact previous roll: it disappears when the new heroes are revealed.
+    const prev = $('prevRoll');
+    const prevH = prev.hidden ? 0 : prev.getBoundingClientRect().height + parseFloat(getComputedStyle(prev).marginBottom);
+    const top = grid.getBoundingClientRect().top + window.scrollY - prevH;
+    const H = window.innerHeight - top - 14;
+    const pick = statsH => {
+      let best = { c: n, w: 0 };
+      for (let c = 1; c <= n; c++) {
+        const rows = Math.ceil(n / c);
+        const w = Math.min((W - (c - 1) * g) / c, ((H - (rows - 1) * g) / rows - statsH) / ratio);
+        if (w > best.w) best = { c, w };
+      }
+      if (best.w < 220) {   // Too many cards to fit: fall back to readable cards and scroll.
+        const c = Math.max(1, Math.floor((W + g) / (260 + g)));
+        best = { c, w: (W - (c - 1) * g) / c };
+      }
+      grid.style.gridTemplateColumns = `repeat(${best.c}, ${Math.floor(best.w)}px)`;
+    };
+    const measure = () => Math.max(...cards.map(c => c.offsetHeight - c.querySelector('.portrait').offsetHeight));
+    pick(measure());
+    pick(measure());   // second pass: stats height can change with card width
+  }
+
+  // ---------- Your Picks ----------
+  let chooseTarget = { list: 'myPicks', i: 0 };
+  function renderMySlots() {
+    $('myCount').textContent = state.myPickCount;
+    $('mySlots').innerHTML = state.myPicks.slice(0, state.myPickCount).map((k, i) => slotHTML(k, i)).join('');
+  }
+  // ---------- Draft Helper ----------
+  const TEAM_COLORS = ['#3375ff', '#66ffbf', '#bf00bf', '#f3f00b', '#ff6b00'];
+  function slotHTML(k, i, color) {
+    const h = k && byKey[k];
+    return `<div class="myslot${h ? ' filled' : ''}" data-i="${i}"${color ? ` style="--tc:${color}"` : ''}>
+      <button class="pickbtn" aria-label="${h ? `Change ${esc(h.name)}` : 'Choose a hero'}">
+        ${h ? `<img src="${imgIcon(h.key)}" alt=""><span>${esc(h.name)}</span>` : '<span class="ph">+ Choose a Hero</span>'}
+      </button>
+      ${h ? `<button class="clear" aria-label="Remove ${esc(h.name)}" title="Remove">✕</button>` : ''}
+    </div>`;
+  }
+  function renderTeam() {
+    $('teamSlots').innerHTML = state.team.map((k, i) => slotHTML(k, i, TEAM_COLORS[i])).join('');
+    const team = state.team.map(k => k && byKey[k]);
+    const count = team.filter(Boolean).length;
+    if (!count) {
+      $('teamRoles').innerHTML = '<p class="muted small">Add the heroes your team has picked so far to see its role totals.</p>';
+      return;
+    }
+    const totals = ROLES.map((_, i) => team.reduce((s, h) => s + (h ? h.roles[i] : 0), 0));
+    const hi = Math.max(...totals), lo = Math.min(...totals);
+    $('teamRoles').innerHTML = ROLES.map((r, i) => {
+      const t = totals[i];
+      const cls = count >= 2 && hi !== lo ? (t === hi ? ' strong' : t === lo ? ' weak' : '') : '';
+      const segs = team.map((h, j) => h && h.roles[i]
+        ? `<i style="width:${(h.roles[i] / 25) * 100}%;background:${TEAM_COLORS[j]}" title="${esc(h.name)}: ${r} ${h.roles[i]}"></i>` : '').join('');
+      return `<div class="trow${cls}">
+        <span class="tname">${r}</span>
+        <span class="tbar">${segs}</span>
+        <span class="ttotal">${t}<small>/25</small></span>
+        <span class="tavg">avg ${(t / count).toFixed(1)}</span>
+      </div>`;
+    }).join('');
+  }
+
   function renderChoose() {
     const q = $('chooseSearch').value.trim().toLowerCase();
     $('chooseList').innerHTML = HEROES.filter(h => !q || h.name.toLowerCase().includes(q))
@@ -434,7 +518,9 @@
       (!q || h.name.toLowerCase().includes(q)) &&
       (!onlyMatching || evaluate(h).ok) &&
       (!onlyChanged || weightOf(h) !== 1));
-    $('weightList').innerHTML = shown.map(h => {
+    const list = $('weightList');
+    const scroll = list.scrollTop;
+    list.innerHTML = shown.map(h => {
       const w = weightOf(h);
       const chance = eligibleSet.has(h) && total ? (w / total) * 100 : 0;
       const chanceText = evaluate(h).ok ? `${chance < 0.1 && chance > 0 ? '<0.1' : chance.toFixed(1)}% chance` : 'Filtered out';
@@ -448,7 +534,25 @@
         </div>
       </div>`;
     }).join('') || '<p class="muted">No heroes to show.</p>';
-    $('weightList').dataset.shown = shown.map(h => h.key).join(',');
+    list.dataset.shown = shown.map(h => h.key).join(',');
+    list.scrollTop = scroll;
+  }
+  // Update the rows already on screen (no re-render, so the list never jumps).
+  function updateWeightRows() {
+    const { eligible } = pools();
+    const eligibleSet = new Set(eligible);
+    const total = eligible.reduce((s, h) => s + weightOf(h), 0);
+    $('weightList').querySelectorAll('.wrow').forEach(row => {
+      const h = byKey[row.dataset.k];
+      const w = weightOf(h);
+      row.classList.toggle('changed', w !== 1);
+      row.classList.toggle('zero', w === 0);
+      const input = row.querySelector('input');
+      if (+input.value !== w) input.value = w;
+      const chance = eligibleSet.has(h) && total ? (w / total) * 100 : 0;
+      row.querySelector('.wchance').textContent = evaluate(h).ok
+        ? `${chance < 0.1 && chance > 0 ? '<0.1' : chance.toFixed(1)}% chance` : 'Filtered out';
+    });
   }
   function setWeight(k, v) {
     v = clamp(Math.round((+v || 0) * 2) / 2, 0, MAX_WEIGHT);
@@ -463,6 +567,7 @@
     renderPosFilters();
     $('suspense').checked = state.suspense;
     changed();
+    renderTeam();
 
     $('posThreshold').addEventListener('change', e => { state.posThreshold = +e.target.value; changed(); });
     $('clearFilters').addEventListener('click', () => {
@@ -476,6 +581,16 @@
     $('count').addEventListener('change', e => setCount(parseInt(e.target.value, 10) || 1));
 
     $('rollBtn').addEventListener('click', doRoll);
+    $('againBtn').addEventListener('click', doRoll);
+    $('backBtn').addEventListener('click', () => { if (!rolling) setMode(false); });
+    $('prevShow').addEventListener('click', () => setMode(true));
+    $('toDraft').addEventListener('click', () => $('draft').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    let fitQueued = false;
+    window.addEventListener('resize', () => {
+      if (fitQueued) return;
+      fitQueued = true;
+      requestAnimationFrame(() => { fitQueued = false; fitResults(); });
+    });
     let shufTimer = 0;
     $('shuffleBtn').addEventListener('click', () => {
       seed = freshSeed();
@@ -501,6 +616,7 @@
       const tag = (e.target.tagName || '').toLowerCase();
       if (['input', 'select', 'textarea', 'button'].includes(tag)) return;
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); doRoll(); }
+      if (e.key === 'Escape' && document.body.classList.contains('results-mode') && !rolling) setMode(false);
     });
 
     $('filtersToggle').addEventListener('click', () => {
@@ -518,12 +634,23 @@
       if (!slot) return;
       const i = +slot.dataset.i;
       if (e.target.closest('.clear')) { state.myPicks[i] = null; changed(); return; }
-      chooseSlot = i;
+      openChooser('myPicks', i);
+    });
+    $('teamSlots').addEventListener('click', e => {
+      const slot = e.target.closest('.myslot');
+      if (!slot) return;
+      const i = +slot.dataset.i;
+      if (e.target.closest('.clear')) { state.team[i] = null; save(); renderTeam(); return; }
+      openChooser('team', i);
+    });
+    $('teamClear').addEventListener('click', () => { state.team = [null, null, null, null, null]; save(); renderTeam(); });
+    function openChooser(list, i) {
+      chooseTarget = { list, i };
       $('chooseSearch').value = '';
       renderChoose();
       choose.showModal();
       $('chooseSearch').focus();
-    });
+    }
     $('chooseSearch').addEventListener('input', renderChoose);
     $('chooseSearch').addEventListener('keydown', e => {
       if (e.key === 'Enter') { const b = $('chooseList').querySelector('button'); if (b) b.click(); }
@@ -531,9 +658,10 @@
     $('chooseList').addEventListener('click', e => {
       const b = e.target.closest('button[data-k]');
       if (!b) return;
-      state.myPicks[chooseSlot] = b.dataset.k;
+      state[chooseTarget.list][chooseTarget.i] = b.dataset.k;
       choose.close();
       changed();
+      renderTeam();
     });
     $('closeChoose').addEventListener('click', () => choose.close());
     choose.addEventListener('click', e => { if (e.target === choose) choose.close(); });
@@ -556,10 +684,10 @@
     $('weightList').addEventListener('change', e => {
       if (e.target.matches('input')) { setWeight(e.target.closest('.wrow').dataset.k, e.target.value); changed(); }
     });
-    $('weightsReset').addEventListener('click', () => { state.weights = {}; changed(); });
-    $('weightsZero').addEventListener('click', () => { HEROES.forEach(h => setWeight(h.key, 0)); changed(); });
-    $('weightsShownOne').addEventListener('click', () => { shownKeys().forEach(k => setWeight(k, 1)); changed(); });
-    $('weightsShownZero').addEventListener('click', () => { shownKeys().forEach(k => setWeight(k, 0)); changed(); });
+    $('weightsReset').addEventListener('click', () => { state.weights = {}; changed(); renderWeights(); });
+    $('weightsZero').addEventListener('click', () => { HEROES.forEach(h => setWeight(h.key, 0)); changed(); renderWeights(); });
+    $('weightsShownOne').addEventListener('click', () => { shownKeys().forEach(k => setWeight(k, 1)); changed(); renderWeights(); });
+    $('weightsShownZero').addEventListener('click', () => { shownKeys().forEach(k => setWeight(k, 0)); changed(); renderWeights(); });
 
     // Preload the small icons used by the spin animation once the page is idle.
     const warm = () => HEROES.forEach(h => { const im = new Image(); im.src = imgIcon(h.key); });
