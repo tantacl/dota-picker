@@ -112,6 +112,14 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .roll:disabled { cursor: progress; filter: saturate(.6) brightness(.85); }
 .roll.rolling span { animation: pulse .5s ease-in-out infinite alternate; display: inline-block; }
 @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+.shuffle { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; padding: 12px 18px; border-radius: 10px; border-color: #4a3f66; background: #221d33; position: relative; overflow: visible; }
+.shuffle:hover { background: #2c2542; border-color: #6a5a94; }
+.shuffle i { font-style: normal; font-size: 18px; display: inline-block; }
+.shuffle.done { border-color: var(--gold); color: var(--gold); }
+.shuffle.done i { animation: shuf .6s cubic-bezier(.3,1.4,.5,1); }
+@keyframes shuf { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(200deg) scale(1.35); } 100% { transform: rotate(360deg) scale(1); } }
+.shuffle .burst { position: absolute; top: 50%; left: 50%; width: 26px; height: 26px; margin: -13px; border-radius: 50%; pointer-events: none; animation: burst .7s ease-out forwards; }
+@keyframes burst { 0% { transform: translate(0,0) scale(.4); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(1); opacity: 0; } }
 .pool { color: var(--muted); font-size: 14px; }
 .pool strong { color: var(--text); }
 .pool.warn strong { color: var(--orange); }
@@ -230,6 +238,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
   .brand h1 { font-size: 16px; }
   .rollbar { gap: 10px; }
   .roll { flex: 1; }
+  .shuffle { padding: 12px 14px; }
   .pool { width: 100%; }
   .results, .results.n1, .results.few { grid-template-columns: 1fr; }
   .portrait .hname { font-size: 22px; }

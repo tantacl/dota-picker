@@ -90,9 +90,19 @@
   }
 
   // ---------- Rolling ----------
+  // Rolls use a seeded generator (mulberry32). Shuffle Heroes reseeds it.
+  const freshSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+  let seed = freshSeed();
+  function rand() {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
   function weightedPick(list) {
     const total = list.reduce((s, h) => s + weightOf(h), 0);
-    let r = Math.random() * total;
+    let r = rand() * total;
     for (const h of list) {
       r -= weightOf(h);
       if (r < 0) return h;
@@ -466,6 +476,26 @@
     $('count').addEventListener('change', e => setCount(parseInt(e.target.value, 10) || 1));
 
     $('rollBtn').addEventListener('click', doRoll);
+    let shufTimer = 0;
+    $('shuffleBtn').addEventListener('click', () => {
+      seed = freshSeed();
+      const b = $('shuffleBtn');
+      b.classList.remove('done'); void b.offsetWidth; b.classList.add('done');
+      b.querySelector('span').textContent = 'Shuffled!';
+      // Burst of random hero icons flying out of the button.
+      for (let i = 0; i < 6; i++) {
+        const h = HEROES[(Math.random() * HEROES.length) | 0];
+        const im = document.createElement('img');
+        im.className = 'burst'; im.src = imgIcon(h.key); im.alt = '';
+        const a = (i / 6) * Math.PI * 2 + Math.random() * 0.6;
+        im.style.setProperty('--dx', Math.cos(a) * 70 + 'px');
+        im.style.setProperty('--dy', Math.sin(a) * 45 + 'px');
+        b.appendChild(im);
+        setTimeout(() => im.remove(), 750);
+      }
+      clearTimeout(shufTimer);
+      shufTimer = setTimeout(() => { b.classList.remove('done'); b.querySelector('span').textContent = 'Shuffle Heroes'; }, 1200);
+    });
     document.addEventListener('keydown', e => {
       if ($('weightsDialog').open || $('chooseDialog').open) return;
       const tag = (e.target.tagName || '').toLowerCase();
