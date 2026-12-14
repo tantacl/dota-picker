@@ -32,7 +32,7 @@
     suspense: true,
     myPickCount: 2,         // 1-5 slots for heroes you choose yourself
     myPicks: [null, null, null, null, null],
-    team: [null, null, null, null, null],   // Draft Helper
+    team: [null, null, null, null],   // Draft Helper: your 4 teammates
   };
 
   function load() {
@@ -47,7 +47,7 @@
       }
       if (typeof s.suspense === 'boolean') state.suspense = s.suspense;
       if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
-      if (Array.isArray(s.team)) state.team = [0, 1, 2, 3, 4].map(i => (byKey[s.team[i]] ? s.team[i] : null));
+      if (Array.isArray(s.team)) state.team = [0, 1, 2, 3].map(i => (byKey[s.team[i]] ? s.team[i] : null));
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
@@ -228,8 +228,8 @@
     const h = pick.hero;
     const roleRows = ROLES.map((r, i) => {
       const min = ctx.roleMins[i];
-      const cls = min ? (h.roles[i] >= min ? 'hl' : 'miss') : '';
-      return `<div class="stat ${cls}" title="${r}: ${h.roles[i]}/5${min ? ` (filter ${min}+)` : ''}"><span>${r}</span>${pips(h.roles[i])}</div>`;
+      const cls = [min ? (h.roles[i] >= min ? 'hl' : 'miss') : '', h.roles[i] >= ctx.posThreshold ? 'play' : ''].join(' ');
+      return `<div class="stat role ${cls}" data-r="${i}" title="${r}: ${h.roles[i]}/5${min ? ` (filter ${min}+)` : ''}"><span>${r}</span>${pips(h.roles[i])}</div>`;
     }).join('');
     const posIdx = ctx.positions.length ? ctx.positions : POSITIONS.map((_, i) => i);
     // "Either" logic: a hero passes if any selected position meets the threshold.
@@ -247,7 +247,7 @@
         ${pick.mine ? '<span class="minetag">Your Pick</span>' : pick.ok ? '' : '<span class="offtag">Doesn\'t match filters</span>'}
         <div class="nameplate">
           <span class="hname">${esc(h.name)}</span>
-          <span class="attr ${h.attr}"><i></i>${ATTR[h.attr]} · ${h.attack === 'melee' ? 'Melee' : 'Ranged'}</span>
+          <span class="attr ${h.attr}"><i></i>${ATTR[h.attr]} · <em class="atk" data-atk="${h.attack}">${h.attack === 'melee' ? 'Melee' : 'Ranged'}</em></span>
         </div>
       </div>
       <div class="stats">
@@ -333,6 +333,7 @@
     // While the new heroes spin, keep the previous roll visible in compact form.
     if (spin && prev) { renderPrev(prev); $('prevRoll').hidden = false; }
     fitResults();
+    markTeamNeeds();
 
     if (spin) {
       setRollButtons(true);
@@ -383,6 +384,7 @@
     lastRoll = all.length ? { picks: all } : null;
     rolling = false;
     fitResults();
+    markTeamNeeds();
   }
 
   const cardClass = p => 'card' + (p.mine ? ' mine' : p.ok ? '' : ' off');
@@ -411,6 +413,7 @@
       if (lastRoll) renderPrev(lastRoll);
     }
     fitResults();
+    $('legendPlay').textContent = state.posThreshold;
   }
 
   function renderPrev(r) {
@@ -465,7 +468,7 @@
     $('mySlots').innerHTML = state.myPicks.slice(0, state.myPickCount).map((k, i) => slotHTML(k, i)).join('');
   }
   // ---------- Draft Helper ----------
-  const TEAM_COLORS = ['#3375ff', '#66ffbf', '#bf00bf', '#f3f00b', '#ff6b00'];
+  const TEAM_COLORS = ['#3375ff', '#66ffbf', '#bf00bf', '#f3f00b'];
   function slotHTML(k, i, color) {
     const h = k && byKey[k];
     return `<div class="myslot${h ? ' filled' : ''}" data-i="${i}"${color ? ` style="--tc:${color}"` : ''}>
@@ -475,28 +478,68 @@
       ${h ? `<button class="clear" aria-label="Remove ${esc(h.name)}" title="Remove">✕</button>` : ''}
     </div>`;
   }
+  // A role is strong or weak for the team by its average score per hero.
+  const STRONG_AVG = 3, WEAK_AVG = 1.5;
+  let teamNeeds = { roles: [], attack: null };   // what the team is short on, shown on the hero cards
+
   function renderTeam() {
     $('teamSlots').innerHTML = state.team.map((k, i) => slotHTML(k, i, TEAM_COLORS[i])).join('');
     const team = state.team.map(k => k && byKey[k]);
-    const count = team.filter(Boolean).length;
+    const heroes = team.filter(Boolean);
+    const count = heroes.length;
+    const max = state.team.length * 5;
+    teamNeeds = { roles: [], attack: null };
     if (!count) {
-      $('teamRoles').innerHTML = '<p class="muted small">Add the heroes your team has picked so far to see its role totals.</p>';
+      $('teamAttack').hidden = true;
+      $('teamRoles').innerHTML = '<p class="muted small">Add the heroes your teammates have picked so far to see the team\'s role totals.</p>';
+      markTeamNeeds();
       return;
     }
     const totals = ROLES.map((_, i) => team.reduce((s, h) => s + (h ? h.roles[i] : 0), 0));
-    const hi = Math.max(...totals), lo = Math.min(...totals);
     $('teamRoles').innerHTML = ROLES.map((r, i) => {
       const t = totals[i];
-      const cls = count >= 2 && hi !== lo ? (t === hi ? ' strong' : t === lo ? ' weak' : '') : '';
+      const avg = t / count;
+      const cls = avg >= STRONG_AVG ? ' strong' : avg <= WEAK_AVG ? ' weak' : '';
+      if (cls === ' weak') teamNeeds.roles.push(i);
       const segs = team.map((h, j) => h && h.roles[i]
-        ? `<i style="width:${(h.roles[i] / 25) * 100}%;background:${TEAM_COLORS[j]}" title="${esc(h.name)}: ${r} ${h.roles[i]}"></i>` : '').join('');
-      return `<div class="trow${cls}">
+        ? `<i style="width:${(h.roles[i] / max) * 100}%;background:${TEAM_COLORS[j]}" title="${esc(h.name)}: ${r} ${h.roles[i]}"></i>` : '').join('');
+      return `<div class="trow${cls}" title="${r}: ${cls ? (cls === ' strong' ? 'strong' : 'weak') + ', ' : ''}average ${avg.toFixed(1)} per hero, total ${t}/${max}">
         <span class="tname">${r}</span>
         <span class="tbar">${segs}</span>
-        <span class="ttotal">${t}<small>/25</small></span>
-        <span class="tavg">avg ${(t / count).toFixed(1)}</span>
+        <span class="ttotal">${t}<small>/${max}</small></span>
+        <span class="tavg">Avg ${avg.toFixed(1)}</span>
       </div>`;
     }).join('');
+
+    // Melee vs ranged balance.
+    const melee = heroes.filter(h => h.attack === 'melee').length;
+    const ranged = count - melee;
+    let tip = '', want = null;
+    if (melee >= 3 || (count >= 2 && ranged === 0)) { want = 'ranged'; tip = `Mostly melee: consider a ranged hero`; }
+    else if (ranged >= 3 || (count >= 2 && melee === 0)) { want = 'melee'; tip = `Mostly ranged: consider a melee hero`; }
+    else tip = count >= 2 ? 'Balanced' : '';
+    teamNeeds.attack = want;
+    const icons = type => heroes.filter(h => h.attack === type)
+      .map(h => `<img src="${imgIcon(h.key)}" alt="${esc(h.name)}" title="${esc(h.name)}">`).join('');
+    $('teamAttack').hidden = false;
+    $('teamAttack').innerHTML = `
+      <span class="atk-side"><b>Melee ${melee}</b>${icons('melee')}</span>
+      <span class="atk-bar"><i style="width:${(melee / count) * 100}%"></i></span>
+      <span class="atk-side"><b>Ranged ${ranged}</b>${icons('ranged')}</span>
+      ${tip ? `<span class="atk-tip${want ? ' need' : ''}">${tip}</span>` : ''}`;
+    markTeamNeeds();
+  }
+
+  // Highlight, on the result cards, the roles and attack type the team is short on.
+  function markTeamNeeds() {
+    document.querySelectorAll('#results .stat.role').forEach(el => {
+      const need = teamNeeds.roles.includes(+el.dataset.r);
+      el.classList.toggle('need', need);
+      el.title = el.title.replace(/ — your team is weak here$/, '') + (need ? ' — your team is weak here' : '');
+    });
+    document.querySelectorAll('#results .atk').forEach(el => {
+      el.classList.toggle('need', el.dataset.atk === teamNeeds.attack);
+    });
   }
 
   function renderChoose() {
@@ -561,8 +604,17 @@
   function shownKeys() { return ($('weightList').dataset.shown || '').split(',').filter(Boolean); }
 
   // ---------- Wire up ----------
+  function showUpdated() {
+    const el = $('updated');
+    const d = new Date(el.dataset.ts);
+    if (isNaN(d)) return;
+    el.textContent = 'Last Updated ' + d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    el.title = d.toString();
+  }
+
   function init() {
     load();
+    showUpdated();
     renderRoleFilters();
     renderPosFilters();
     $('suspense').checked = state.suspense;
@@ -643,7 +695,7 @@
       if (e.target.closest('.clear')) { state.team[i] = null; save(); renderTeam(); return; }
       openChooser('team', i);
     });
-    $('teamClear').addEventListener('click', () => { state.team = [null, null, null, null, null]; save(); renderTeam(); });
+    $('teamClear').addEventListener('click', () => { state.team = [null, null, null, null]; save(); renderTeam(); });
     function openChooser(list, i) {
       chooseTarget = { list, i };
       $('chooseSearch').value = '';

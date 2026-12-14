@@ -18,9 +18,10 @@
   <div class="brand">
     <img src="icons/icon.svg" alt="" width="28" height="28">
     <h1>Dota Hero Picker</h1>
-    <span class="labels"><span class="version">v0.1</span><span class="patch">Patch 7.42</span></span>
+    <span class="labels"><span class="version">v0.21</span><span class="patch">Patch 7.42</span></span>
   </div>
   <div class="topbar-actions">
+    <span class="updated" id="updated" data-ts="2026-12-14T05:05:10Z"></span>
     <button class="btn ghost" id="installBtn" hidden>Install the App</button>
     <button class="btn ghost only-mobile" id="filtersToggle" aria-expanded="false">Filters <span id="filterBadge" class="badge" hidden></span></button>
   </div>
@@ -95,6 +96,11 @@
       <button class="btn" id="backBtn">← Return to Roll Menu</button>
       <button class="btn roll again" id="againBtn"><span>Roll Again</span></button>
       <div class="progress" id="rollProgress" hidden><i></i></div>
+      <div class="legend" aria-label="Highlight key">
+        <span class="lg-filter">Filtered</span>
+        <span class="lg-play">Playable (<b id="legendPlay">3</b>+)</span>
+        <span class="lg-need">Team Needs</span>
+      </div>
       <button class="btn ghost" id="toDraft">Draft Helper ↓</button>
     </div>
 
@@ -116,10 +122,11 @@
     <section id="draft" class="draft">
       <div class="draft-head">
         <h2>Draft Helper</h2>
-        <span class="hint">Enter your team's heroes to see its combined Hero Roles</span>
+        <span class="hint">Enter your 4 teammates' heroes to see the team's Hero Roles</span>
         <button class="btn ghost" id="teamClear">Clear the Team</button>
       </div>
       <div id="teamSlots" class="myslots team-slots"></div>
+      <div id="teamAttack" class="team-attack" hidden></div>
       <div id="teamRoles" class="team-roles"></div>
     </section>
   </main>
