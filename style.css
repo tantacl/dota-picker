@@ -46,7 +46,9 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand h1 { font-size: 19px; letter-spacing: 0.02em; }
-.patch { font-size: 12px; color: var(--gold); border: 1px solid rgba(242,193,78,.4); border-radius: 999px; padding: 1px 8px; }
+.labels { display: flex; flex-direction: column; line-height: 1.25; font-size: 12px; white-space: nowrap; }
+.version { color: #4ade80; }
+.patch { color: var(--gold); }
 .topbar-actions { display: flex; gap: 8px; }
 
 /* Buttons */
