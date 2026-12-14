@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dota Hero Picker</title>
+<meta name="description" content="Randomly pick Dota 2 heroes (patch 7.42) with role, lane and weight filters.">
+<meta name="theme-color" content="#0d1015">
+<link rel="icon" href="icons/favicon.ico" sizes="32x32">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://cdn.cloudflare.steamstatic.com">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="icons/icon.svg" alt="" width="28" height="28">
+    <h1>Dota Hero Picker</h1>
+    <span class="patch">Patch 7.42</span>
+  </div>
+  <div class="topbar-actions">
+    <button class="btn ghost" id="installBtn" hidden>Install the App</button>
+    <button class="btn ghost only-mobile" id="filtersToggle" aria-expanded="false">Filters <span id="filterBadge" class="badge" hidden></span></button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="sidebar">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Hero Roles</h2>
+        <span class="hint">Minimum score</span>
+      </div>
+      <div id="roleFilters" class="role-filters"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Ranked Positions</h2>
+        <span class="hint">Any of the selected</span>
+      </div>
+      <div id="posFilters" class="pos-filters"></div>
+      <label class="threshold">
+        Counts as playable at score
+        <select id="posThreshold">
+          <option value="1">1+</option><option value="2">2+</option><option value="3">3+</option>
+          <option value="4">4+</option><option value="5">5</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Hero Weights</h2>
+        <span class="hint" id="weightSummary">All equal</span>
+      </div>
+      <button class="btn wide" id="openWeights">Customize the Weights</button>
+    </section>
+
+    <div class="sidebar-foot">
+      <button class="btn ghost wide" id="clearFilters">Clear All Filters</button>
+      <label class="check"><input type="checkbox" id="suspense" checked> Suspense animation</label>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="rollbar">
+      <div class="count">
+        <span class="count-label">Heroes</span>
+        <button class="step" id="countMinus" aria-label="Fewer heroes">−</button>
+        <input id="count" type="number" min="1" max="30" value="3" inputmode="numeric" aria-label="Number of heroes">
+        <button class="step" id="countPlus" aria-label="More heroes">+</button>
+      </div>
+      <button class="btn roll" id="rollBtn"><span>Roll the Heroes</span></button>
+      <div class="pool" id="poolInfo"></div>
+    </div>
+
+    <div id="notice" class="notice" hidden></div>
+    <div id="results" class="results">
+      <div class="empty">
+        <p>Set your filters, choose how many heroes, then press <strong>Roll the Heroes</strong>.</p>
+        <p class="muted">Tip: press <kbd>Space</kbd> or <kbd>Enter</kbd> to roll.</p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<dialog id="weightsDialog" class="dialog">
+  <div class="dialog-head">
+    <h2>Hero Weights</h2>
+    <button class="icon-btn" id="closeWeights" aria-label="Close">✕</button>
+  </div>
+  <p class="muted small">Weight sets how likely a hero is to be picked. 1 is normal, 2 is twice as likely, 0 never picks the hero. Chance shows the odds of being the first hero rolled with your current filters.</p>
+  <div class="dialog-tools">
+    <input type="search" id="weightSearch" placeholder="Search heroes…" autocomplete="off">
+    <label class="check"><input type="checkbox" id="weightOnlyMatching"> Only heroes matching filters</label>
+    <label class="check"><input type="checkbox" id="weightOnlyChanged"> Only changed weights</label>
+  </div>
+  <div class="dialog-tools">
+    <button class="btn ghost" id="weightsReset">Reset All to 1</button>
+    <button class="btn ghost" id="weightsZero">Set All to 0</button>
+    <button class="btn ghost" id="weightsShownOne">Set Shown to 1</button>
+    <button class="btn ghost" id="weightsShownZero">Set Shown to 0</button>
+  </div>
+  <div id="weightList" class="weight-list"></div>
+</dialog>
+
+<footer class="footer">
+  Role data based on Valve's official hero roles, rescaled to 5 and adjusted for the 7.41/7.42 meta. Hero images © Valve. Not affiliated with Valve.
+</footer>
+
+<script src="heroes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
