@@ -22,6 +22,54 @@
   const HEROES = window.HEROES;
   const byKey = Object.fromEntries(HEROES.map(h => [h.key, h]));
 
+  // Common nicknames for hero search. Initials (e.g. "kotl", "pa", "am") are added automatically.
+  const NICK = {
+    abaddon: 'aba', alchemist: 'alch gg', ancient_apparition: 'aa', antimage: 'am magina', arc_warden: 'arc zet',
+    axe: 'mogul', bane: 'atropos', batrider: 'bat', beastmaster: 'bm beast rexxar', bex: 'bex bogg', bloodseeker: 'bs blood seeker strygwyr',
+    bounty_hunter: 'bh gondar', brewmaster: 'brew panda', bristleback: 'bb bristle', broodmother: 'brood spider',
+    centaur: 'cent cw', chaos_knight: 'ck', clinkz: 'bone', rattletrap: 'clock cw rattletrap', crystal_maiden: 'cm rylai',
+    dark_seer: 'ds', dark_willow: 'dw willow', dawnbreaker: 'db valora', death_prophet: 'dp krobelus', disruptor: 'disr thrall',
+    doom_bringer: 'doom', dragon_knight: 'dk davion', drow_ranger: 'drow traxex', earth_spirit: 'es kaolin',
+    earthshaker: 'es shaker raigor', elder_titan: 'et', ember_spirit: 'ember xin', enchantress: 'ench', enigma: 'nigma',
+    faceless_void: 'fv void fvoid', grimstroke: 'grim', gyrocopter: 'gyro', hoodwink: 'hood squirrel', huskar: 'husk',
+    invoker: 'voker kael carl', wisp: 'io wisp', jakiro: 'jak thd', juggernaut: 'jugg jug yurnero', keeper_of_the_light: 'kotl keeper ezalor',
+    kunkka: 'kunk admiral', largo: 'frog', legion_commander: 'lc legion', leshrac: 'lesh', life_stealer: 'ls naix lifestealer',
+    lone_druid: 'ld sylla', lycan: 'wolf', magnataur: 'mag magnus', medusa: 'dusa', mirana: 'potm mira', monkey_king: 'mk wukong',
+    morphling: 'morph', naga_siren: 'naga', furion: 'np prophet furion', necrolyte: 'necro', night_stalker: 'ns balanar',
+    nyx_assassin: 'nyx', ogre_magi: 'ogre om', omniknight: 'omni', obsidian_destroyer: 'od outworld harbinger',
+    pangolier: 'pango', phantom_assassin: 'pa mortred', phantom_lancer: 'pl azwraith', phoenix: 'phoe', primal_beast: 'pb primal',
+    pudge: 'butcher', queenofpain: 'qop akasha', ringmaster: 'ring clown', rubick: 'rubi', sand_king: 'sk sandking',
+    shadow_demon: 'sd', nevermore: 'sf nevermore', shadow_shaman: 'shaman rhasta', silencer: 'sil nortrom',
+    skywrath_mage: 'sky skywrath dragonus', slardar: 'slar', snapfire: 'snap beatrix', sniper: 'kardel', spectre: 'spec mercurial',
+    spirit_breaker: 'sb bara barathrum', storm_spirit: 'storm ss raijin', templar_assassin: 'ta lanaya', terrorblade: 'tb',
+    tidehunter: 'tide leviathan', shredder: 'timber timbersaw rizzrack', tinker: 'boush', treant: 'tree rooftrellen',
+    troll_warlord: 'troll', tusk: 'ymir', abyssal_underlord: 'ul underlord pitlord', undying: 'dirge', vengefulspirit: 'venge vs',
+    venomancer: 'veno', void_spirit: 'vs inai', warlock: 'wl demnok', weaver: 'skitskurr', windrunner: 'wr windranger windrunner lyralei',
+    winter_wyvern: 'ww wyvern', witch_doctor: 'wd', skeleton_king: 'wk ostarion', zuus: 'zeus zuus',
+  };
+  const ALIASES = Object.fromEntries(HEROES.map(h => {
+    const words = h.name.toLowerCase().replace(/&/g, ' ').split(/[\s-]+/).filter(Boolean);
+    const list = (NICK[h.key] || '').split(' ').filter(Boolean);
+    if (words.length > 1) list.push(words.map(w => w[0]).join(''));
+    return [h.key, list];
+  }));
+  const norm = s => s.toLowerCase().replace(/[^a-z0-9& ]/g, '');
+  // Search by name ("keeper"), nickname ("kotl") or initials ("pa"). Higher score = better match; 0 = no match.
+  function heroScore(h, q) {
+    q = norm(q).trim();
+    if (!q) return 1;
+    const name = norm(h.name);
+    const al = ALIASES[h.key];
+    if (al.includes(q)) return 5;
+    if (name.startsWith(q)) return 4;
+    if (name.split(/[ &]+/).some(w => w.startsWith(q))) return 3;
+    if (q.length >= 2 && al.some(a => a.startsWith(q))) return 2;
+    if (q.length >= 3 && (name.includes(q) || name.replace(/ /g, '').includes(q.replace(/ /g, '')))) return 1;
+    return 0;
+  }
+  const searchHeroes = q => HEROES.map(h => ({ h, s: heroScore(h, q) })).filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.h.name.localeCompare(b.h.name)).map(x => x.h);
+
   // ---------- State ----------
   const state = {
     count: 3,
@@ -33,6 +81,7 @@
     myPickCount: 2,         // 1-5 slots for heroes you choose yourself
     myPicks: [null, null, null, null, null],
     team: [null, null, null, null],   // Draft Helper: your 4 teammates
+    enemy: [null, null, null, null, null],   // Draft Helper: the other team
   };
 
   function load() {
@@ -48,6 +97,7 @@
       if (typeof s.suspense === 'boolean') state.suspense = s.suspense;
       if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
       if (Array.isArray(s.team)) state.team = [0, 1, 2, 3].map(i => (byKey[s.team[i]] ? s.team[i] : null));
+      if (Array.isArray(s.enemy)) state.enemy = [0, 1, 2, 3, 4].map(i => (byKey[s.enemy[i]] ? s.enemy[i] : null));
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
@@ -238,7 +288,8 @@
     const posRows = posIdx.map(i => {
       const p = POSITIONS[i];
       const sel = ctx.positions.length > 0;
-      const cls = !sel ? '' : !posPass ? 'miss' : h.pos[i] >= ctx.posThreshold ? 'hl' : '';
+      const play = h.pos[i] >= ctx.posThreshold ? ' play' : '';
+      const cls = (!sel ? '' : !posPass ? 'miss' : h.pos[i] >= ctx.posThreshold ? 'hl' : '') + play;
       return `<div class="stat ${cls}" title="${p.name}: ${h.pos[i]}/5"><span>${p.n} · ${twoCol ? p.short : p.name}</span>${pips(h.pos[i])}</div>`;
     }).join('');
     return `
@@ -324,6 +375,7 @@
     const cards = all.map(p => {
       const c = document.createElement('article');
       c.className = cardClass(p) + (spin && !p.mine ? ' spinning' : '');
+      c.dataset.k = p.hero.key;
       c.innerHTML = cardHTML(p, ctx);
       if (spin && !p.mine) c.querySelector('.portrait').insertAdjacentHTML('beforeend', '<div class="slot"><img alt=""><span></span></div>');
       results.appendChild(c);
@@ -333,7 +385,7 @@
     // While the new heroes spin, keep the previous roll visible in compact form.
     if (spin && prev) { renderPrev(prev); $('prevRoll').hidden = false; }
     fitResults();
-    markTeamNeeds();
+    markDraft();
 
     if (spin) {
       setRollButtons(true);
@@ -357,7 +409,7 @@
             if (t >= lockAt[i]) {
               locked[i] = true;
               c.querySelector('.slot')?.remove();
-              c.className = cardClass(res.picks[i]) + ' revealed';
+              c.className = cardClass(res.picks[i]) + ' revealed' + (c.querySelector('.counter-note') ? ' counter' : '');
               return;
             }
             // Slow down as the lock approaches.
@@ -384,7 +436,7 @@
     lastRoll = all.length ? { picks: all } : null;
     rolling = false;
     fitResults();
-    markTeamNeeds();
+    markDraft();
   }
 
   const cardClass = p => 'card' + (p.mine ? ' mine' : p.ok ? '' : ' off');
@@ -482,7 +534,17 @@
   const STRONG_AVG = 3, WEAK_AVG = 1.5;
   let teamNeeds = { roles: [], attack: null };   // what the team is short on, shown on the hero cards
 
+  const ENEMY_COLORS = ['#fe86c2', '#a1b447', '#65d9f7', '#008321', '#a46900'];
+  function renderEnemy() {
+    $('enemySlots').innerHTML = state.enemy.map((k, i) => slotHTML(k, i, ENEMY_COLORS[i])).join('');
+    const enemies = state.enemy.map(k => k && byKey[k]).filter(Boolean);
+    const strong = enemies.length >= 2
+      ? ROLES.filter((_, i) => enemies.reduce((s, e) => s + e.roles[i], 0) / enemies.length >= 3) : [];
+    $('enemyInfo').textContent = !enemies.length ? 'Add their heroes to highlight counterpicks among your results.'
+      : strong.length ? `Their lineup leans ${strong.join(', ')}.` : '';
+  }
   function renderTeam() {
+    renderEnemy();
     $('teamSlots').innerHTML = state.team.map((k, i) => slotHTML(k, i, TEAM_COLORS[i])).join('');
     const team = state.team.map(k => k && byKey[k]);
     const heroes = team.filter(Boolean);
@@ -492,7 +554,7 @@
     if (!count) {
       $('teamAttack').hidden = true;
       $('teamRoles').innerHTML = '<p class="muted small">Add the heroes your teammates have picked so far to see the team\'s role totals.</p>';
-      markTeamNeeds();
+      markDraft();
       return;
     }
     const totals = ROLES.map((_, i) => team.reduce((s, h) => s + (h ? h.roles[i] : 0), 0));
@@ -514,10 +576,8 @@
     // Melee vs ranged balance.
     const melee = heroes.filter(h => h.attack === 'melee').length;
     const ranged = count - melee;
-    let tip = '', want = null;
-    if (melee >= 3 || (count >= 2 && ranged === 0)) { want = 'ranged'; tip = `Mostly melee: consider a ranged hero`; }
-    else if (ranged >= 3 || (count >= 2 && melee === 0)) { want = 'melee'; tip = `Mostly ranged: consider a melee hero`; }
-    else tip = count >= 2 ? 'Balanced' : '';
+    const want = melee >= 3 ? 'ranged' : null;
+    const tip = want ? 'Consider a ranged hero' : '';
     teamNeeds.attack = want;
     const icons = type => heroes.filter(h => h.attack === type)
       .map(h => `<img src="${imgIcon(h.key)}" alt="${esc(h.name)}" title="${esc(h.name)}">`).join('');
@@ -527,11 +587,11 @@
       <span class="atk-bar"><i style="width:${(melee / count) * 100}%"></i></span>
       <span class="atk-side"><b>Ranged ${ranged}</b>${icons('ranged')}</span>
       ${tip ? `<span class="atk-tip${want ? ' need' : ''}">${tip}</span>` : ''}`;
-    markTeamNeeds();
+    markDraft();
   }
 
   // Highlight, on the result cards, the roles and attack type the team is short on.
-  function markTeamNeeds() {
+  function markDraft() {
     document.querySelectorAll('#results .stat.role').forEach(el => {
       const need = teamNeeds.roles.includes(+el.dataset.r);
       el.classList.toggle('need', need);
@@ -540,25 +600,84 @@
     document.querySelectorAll('#results .atk').forEach(el => {
       el.classList.toggle('need', el.dataset.atk === teamNeeds.attack);
     });
+    // Counterpicks against the enemy team (not while a card is still spinning).
+    let changedLayout = false;
+    document.querySelectorAll('#results .card').forEach(card => {
+      const old = card.querySelector('.counter-note');
+      const why = card.classList.contains('spinning') ? [] : counterReasons(byKey[card.dataset.k]);
+      const html = why.length ? why.map(w => `<div>${w}</div>`).join('') : '';
+      if ((old ? old.innerHTML : '') === html) return;
+      changedLayout = true;
+      old?.remove();
+      card.classList.toggle('counter', why.length > 0);
+      if (why.length) card.querySelector('.portrait').insertAdjacentHTML('afterbegin', `<div class="counter-note" title="${esc(why.map(w => w.replace(/<[^>]+>/g, '')).join('\n'))}">${html}</div>`);
+    });
+    if (changedLayout) placeTags();
+  }
+  // Keep the Your Pick / off-filter tags just below a counterpick note.
+  function placeTags() {
+    document.querySelectorAll('#results .card').forEach(card => {
+      const note = card.querySelector('.counter-note');
+      card.querySelectorAll('.minetag, .offtag').forEach(t => { t.style.top = note ? note.offsetHeight + 8 + 'px' : ''; });
+    });
+  }
+
+  // ---------- Counterpicks ----------
+  const TOOLS = window.COUNTER_TOOLS || {}, WEAK = window.COUNTER_WEAK || {}, PAIRS = window.COUNTER_PAIRS || {};
+  const toolsOf = Object.fromEntries(HEROES.map(h => [h.key, Object.keys(TOOLS).filter(t => TOOLS[t].includes(h.key))]));
+
+  // Up to 2 short reasons why hero h is a strong pick into the enemy team; empty when it isn't.
+  function counterReasons(h) {
+    const enemies = state.enemy.map(k => k && byKey[k]).filter(Boolean);
+    if (!h || !enemies.length) return [];
+    const direct = [];
+    for (const e of enemies) {
+      if (e.key === h.key) continue;
+      const pair = PAIRS[e.key]?.[h.key];
+      if (pair) { direct.push({ e, why: pair, rank: 0 }); continue; }
+      const tag = Object.keys(WEAK[e.key] || {}).find(t => toolsOf[h.key].includes(t));
+      if (tag) direct.push({ e, why: WEAK[e.key][tag], rank: 1 });
+    }
+    direct.sort((a, b) => a.rank - b.rank);
+    const comp = compositionFits(h, enemies);
+    // A strong counter: beats at least one enemy hero, or fits two or more gaps in their lineup.
+    if (!direct.length && comp.length < 2) return [];
+    const lines = direct.map(d => `<b>vs ${esc(d.e.name)}:</b> ${esc(d.why)}`);
+    if (lines.length > 2) lines.splice(1, lines.length - 1, `<b>Also counters</b> ${direct.slice(1).map(d => esc(d.e.name)).join(', ')}`);
+    return [...lines, ...comp.map(c => `<b>Lineup:</b> ${esc(c)}`)].slice(0, 2);
+  }
+
+  // What hero h could do against the enemy's overall role makeup.
+  function compositionFits(h, enemies) {
+    const n = enemies.length;
+    if (n < 2) return [];
+    const avg = i => enemies.reduce((s, e) => s + e.roles[i], 0) / n;
+    const R = Object.fromEntries(ROLES.map((r, i) => [r, i]));
+    const fits = [];
+    if (avg(R.Escape) >= 2.5 && h.roles[R.Disabler] >= 4) fits.push('Strong lockdown for their elusive heroes');
+    if (avg(R.Nuker) >= 3 && h.roles[R.Durable] >= 4) fits.push('Tanky enough to survive their magic burst');
+    if (avg(R.Initiator) >= 3 && h.roles[R.Escape] >= 4) fits.push('Hard to catch for their initiators');
+    if (enemies.filter(e => e.roles[R.Carry] >= 4).length >= 2 && h.roles[R.Pusher] >= 4) fits.push('Pushes to end before their carries scale');
+    if (avg(R.Durable) <= 1.5 && h.roles[R.Nuker] >= 4) fits.push('Their squishy lineup is easy to burst');
+    return fits;
   }
 
   function renderChoose() {
-    const q = $('chooseSearch').value.trim().toLowerCase();
-    $('chooseList').innerHTML = HEROES.filter(h => !q || h.name.toLowerCase().includes(q))
+    const q = $('chooseSearch').value;
+    $('chooseList').innerHTML = searchHeroes(q)
       .map(h => `<button data-k="${h.key}"><img src="${imgIcon(h.key)}" alt="" loading="lazy">${esc(h.name)}</button>`).join('')
       || '<p class="muted">No heroes found.</p>';
   }
 
   // ---------- Weights dialog ----------
   function renderWeights() {
-    const q = $('weightSearch').value.trim().toLowerCase();
+    const q = $('weightSearch').value;
     const onlyMatching = $('weightOnlyMatching').checked;
     const onlyChanged = $('weightOnlyChanged').checked;
     const { eligible } = pools();
     const eligibleSet = new Set(eligible);
     const total = eligible.reduce((s, h) => s + weightOf(h), 0);
-    const shown = HEROES.filter(h =>
-      (!q || h.name.toLowerCase().includes(q)) &&
+    const shown = searchHeroes(q).filter(h =>
       (!onlyMatching || evaluate(h).ok) &&
       (!onlyChanged || weightOf(h) !== 1));
     const list = $('weightList');
@@ -641,7 +760,7 @@
     window.addEventListener('resize', () => {
       if (fitQueued) return;
       fitQueued = true;
-      requestAnimationFrame(() => { fitQueued = false; fitResults(); });
+      requestAnimationFrame(() => { fitQueued = false; fitResults(); placeTags(); });
     });
     let shufTimer = 0;
     $('shuffleBtn').addEventListener('click', () => {
@@ -695,6 +814,14 @@
       if (e.target.closest('.clear')) { state.team[i] = null; save(); renderTeam(); return; }
       openChooser('team', i);
     });
+    $('enemySlots').addEventListener('click', e => {
+      const slot = e.target.closest('.myslot');
+      if (!slot) return;
+      const i = +slot.dataset.i;
+      if (e.target.closest('.clear')) { state.enemy[i] = null; save(); renderTeam(); return; }
+      openChooser('enemy', i);
+    });
+    $('enemyClear').addEventListener('click', () => { state.enemy = [null, null, null, null, null]; save(); renderTeam(); });
     $('teamClear').addEventListener('click', () => { state.team = [null, null, null, null]; save(); renderTeam(); });
     function openChooser(list, i) {
       chooseTarget = { list, i };

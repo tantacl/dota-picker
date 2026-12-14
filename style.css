@@ -352,3 +352,14 @@ body.results-mode .draft { display: block; }
 }
 .atk-side:first-child b { color: #ff7b66; }
 .atk-side:nth-child(3) b { color: #8db6ff; }
+
+/* Enemy team */
+.enemy-head { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
+.enemy-slots { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.enemy-slots .myslot { border-left: 4px solid var(--tc); }
+@media (max-width: 860px) { .enemy-slots { grid-template-columns: 1fr 1fr; } }
+/* Strong counterpick */
+.card.counter { border-width: 4px !important; border-style: solid !important; border-color: var(--good) !important; box-shadow: 0 0 22px rgba(63,224,208,.35); }
+.counter-note { position: absolute; top: 0; left: 0; right: 0; z-index: 3; background: rgba(63,224,208,.94); color: #04201d; font-size: clamp(11px, 3.6cqi, 14px); line-height: 1.3; padding: 6px 10px; }
+.counter-note div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.counter-note b { font-weight: 800; }
