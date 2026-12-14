@@ -77,6 +77,19 @@
       <div class="pool" id="poolInfo"></div>
     </div>
 
+    <section class="mypicks">
+      <div class="mypicks-head">
+        <h2>Your Picks</h2>
+        <span class="hint">Always added to the end of the results</span>
+        <div class="count small-count">
+          <button class="step" id="myMinus" aria-label="Fewer pick slots">−</button>
+          <span id="myCount">2</span>
+          <button class="step" id="myPlus" aria-label="More pick slots">+</button>
+        </div>
+      </div>
+      <div id="mySlots" class="myslots"></div>
+    </section>
+
     <div id="notice" class="notice" hidden></div>
     <div id="results" class="results">
       <div class="empty">
@@ -105,6 +118,17 @@
     <button class="btn ghost" id="weightsShownZero">Set Shown to 0</button>
   </div>
   <div id="weightList" class="weight-list"></div>
+</dialog>
+
+<dialog id="chooseDialog" class="dialog">
+  <div class="dialog-head">
+    <h2>Choose a Hero</h2>
+    <button class="icon-btn" id="closeChoose" aria-label="Close">✕</button>
+  </div>
+  <div class="dialog-tools">
+    <input type="search" id="chooseSearch" placeholder="Search heroes…" autocomplete="off">
+  </div>
+  <div id="chooseList" class="choose-list"></div>
 </dialog>
 
 <footer class="footer">

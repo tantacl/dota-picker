@@ -175,6 +175,27 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .progress { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; grid-column: 1 / -1; }
 .progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--gold)); }
 
+/* Your Picks */
+.mypicks { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 16px; }
+.mypicks-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.mypicks-head .hint { flex: 1; }
+.small-count { padding: 3px 6px; gap: 8px; }
+.small-count .step { width: 28px; height: 28px; font-size: 16px; }
+.small-count span { min-width: 14px; text-align: center; font-weight: 700; }
+.myslots { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.myslot { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border: 1px dashed #3a4556; border-radius: 10px; padding: 6px 8px; min-height: 48px; }
+.myslot.filled { border-style: solid; border-color: rgba(108,160,255,.55); }
+.myslot .pickbtn { flex: 1; display: flex; align-items: center; gap: 8px; background: none; border: none; cursor: pointer; text-align: left; padding: 0; color: var(--text); }
+.myslot .pickbtn img { width: 34px; height: 34px; object-fit: contain; }
+.myslot .pickbtn .ph { color: var(--muted); font-size: 14px; }
+.myslot .clear { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 15px; padding: 2px 6px; }
+.choose-list { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 8px; }
+.choose-list button { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border: 1px solid transparent; border-radius: 8px; padding: 5px 8px; cursor: pointer; text-align: left; font-size: 14px; }
+.choose-list button:hover, .choose-list button:focus-visible { border-color: var(--gold); outline: none; }
+.choose-list img { width: 30px; height: 30px; object-fit: contain; }
+.card.mine { border-color: #6ca0ff; box-shadow: 0 0 0 1px rgba(108,160,255,.6); }
+.minetag { position: absolute; top: 10px; left: 10px; z-index: 2; background: #6ca0ff; color: #08142a; font-weight: 800; font-size: 12px; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: .05em; }
+
 /* Weights dialog */
 .dialog { width: min(920px, 94vw); max-height: 88vh; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
 .dialog[open] { display: flex; flex-direction: column; }

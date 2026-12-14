@@ -30,6 +30,8 @@
     posThreshold: 3,
     weights: {},            // key -> weight (missing = 1)
     suspense: true,
+    myPickCount: 2,         // 1-5 slots for heroes you choose yourself
+    myPicks: [null, null, null, null, null],
   };
 
   function load() {
@@ -43,6 +45,8 @@
         for (const [k, v] of Object.entries(s.weights)) if (byKey[k] && Number.isFinite(+v)) state.weights[k] = clamp(+v, 0, MAX_WEIGHT);
       }
       if (typeof s.suspense === 'boolean') state.suspense = s.suspense;
+      if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
+      if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
   function save() {
@@ -201,6 +205,7 @@
     syncPosFilters();
     syncPool();
     $('count').value = state.count;
+    renderMySlots();
     if ($('weightsDialog').open) renderWeights();
   }
 
@@ -226,14 +231,14 @@
     return `
       <div class="portrait">
         <img class="hero-img" src="${imgCrop(h.key)}" alt="${esc(h.name)}" onerror="this.onerror=null;this.src='${imgWide(h.key)}'">
-        ${pick.ok ? '' : '<span class="offtag">Doesn\'t match filters</span>'}
+        ${pick.mine ? '<span class="minetag">Your Pick</span>' : pick.ok ? '' : '<span class="offtag">Doesn\'t match filters</span>'}
         <div class="nameplate">
           <span class="hname">${esc(h.name)}</span>
           <span class="attr ${h.attr}"><i></i>${ATTR[h.attr]} · ${h.attack === 'melee' ? 'Melee' : 'Ranged'}</span>
         </div>
       </div>
       <div class="stats">
-        ${pick.ok ? '' : `<div class="misses">Missed: ${pick.misses.map(esc).join(', ')}</div>`}
+        ${pick.ok || pick.mine ? '' : `<div class="misses">Missed: ${pick.misses.map(esc).join(', ')}</div>`}
         <div>
           <div class="stat-title">Hero Roles</div>
           <div class="stat-grid">${roleRows}</div>
@@ -249,7 +254,9 @@
     const el = $('notice');
     let msg = '';
     if (res.picks.length < n) {
-      msg = `Only ${res.weighted} heroes have a weight above 0, so only ${res.picks.length} could be rolled.`;
+      msg = res.weighted === 1
+        ? 'Only 1 hero has a weight above 0, so only 1 could be rolled.'
+        : `Only ${res.weighted} heroes have a weight above 0, so only ${res.picks.length} could be rolled.`;
       if (res.matched < res.picks.length) msg += ` ${res.matched} of them match your filters; the rest are highlighted in orange.`;
     } else if (res.matched < n) {
       msg = res.matched === 0
@@ -277,14 +284,28 @@
 
     const res = roll(n);
     const ctx = { roleMins: state.roleMins.slice(), positions: state.positions.slice(), posThreshold: state.posThreshold };
+    // Your own picks: added after the rolls, never removed from the roll pool, so repeats are possible.
+    const mine = state.myPicks.slice(0, state.myPickCount).filter(Boolean)
+      .map(k => ({ hero: byKey[k], ok: true, mine: true, misses: [] }));
     const results = $('results');
-    const np = res.picks.length;
+    const np = res.picks.length + mine.length;
     results.className = 'results' + (np === 1 ? ' n1' : np <= 3 ? ' few' : '');
     results.style.setProperty('--cols', np);
     $('notice').hidden = true;
 
+    const mineCard = p => {
+      const c = document.createElement('article');
+      c.className = 'card mine revealed';
+      c.innerHTML = cardHTML(p, ctx);
+      return c;
+    };
+
     if (!res.picks.length) {
-      results.innerHTML = '<div class="empty"><p>No heroes can be rolled: every hero has a weight of 0.</p><p class="muted">Open Customize the Weights to add some back.</p></div>';
+      results.innerHTML = '';
+      if (mine.length) mine.forEach(p => results.appendChild(mineCard(p)));
+      const note = $('notice');
+      note.hidden = false;
+      note.textContent = 'No heroes can be rolled: every hero has a weight of 0. Open Customize the Weights to add some back.';
       return;
     }
 
@@ -299,6 +320,7 @@
         c.innerHTML = cardHTML(p, ctx);
         results.appendChild(c);
       });
+      mine.forEach(p => results.appendChild(mineCard(p)));
       showNotice(res, n);
       return;
     }
@@ -319,6 +341,7 @@
       results.appendChild(c);
       return c;
     });
+    mine.forEach(p => results.appendChild(mineCard(p)));
     const bar = results.querySelector('.progress i');
 
     // Timing: all slots spin, then lock one after another. Last lock at ~2.6s (under 3s total).
@@ -366,6 +389,27 @@
     btn.classList.remove('rolling');
     btn.querySelector('span').textContent = 'Roll the Heroes';
     rolling = false;
+  }
+
+  // ---------- Your Picks ----------
+  let chooseSlot = 0;
+  function renderMySlots() {
+    $('myCount').textContent = state.myPickCount;
+    $('mySlots').innerHTML = state.myPicks.slice(0, state.myPickCount).map((k, i) => {
+      const h = k && byKey[k];
+      return `<div class="myslot${h ? ' filled' : ''}" data-i="${i}">
+        <button class="pickbtn" aria-label="${h ? `Change ${esc(h.name)}` : 'Choose a hero'}">
+          ${h ? `<img src="${imgIcon(h.key)}" alt=""><span>${esc(h.name)}</span>` : '<span class="ph">+ Choose a Hero</span>'}
+        </button>
+        ${h ? `<button class="clear" aria-label="Remove ${esc(h.name)}" title="Remove">✕</button>` : ''}
+      </div>`;
+    }).join('');
+  }
+  function renderChoose() {
+    const q = $('chooseSearch').value.trim().toLowerCase();
+    $('chooseList').innerHTML = HEROES.filter(h => !q || h.name.toLowerCase().includes(q))
+      .map(h => `<button data-k="${h.key}"><img src="${imgIcon(h.key)}" alt="" loading="lazy">${esc(h.name)}</button>`).join('')
+      || '<p class="muted">No heroes found.</p>';
   }
 
   // ---------- Weights dialog ----------
@@ -423,7 +467,7 @@
 
     $('rollBtn').addEventListener('click', doRoll);
     document.addEventListener('keydown', e => {
-      if ($('weightsDialog').open) return;
+      if ($('weightsDialog').open || $('chooseDialog').open) return;
       const tag = (e.target.tagName || '').toLowerCase();
       if (['input', 'select', 'textarea', 'button'].includes(tag)) return;
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); doRoll(); }
@@ -433,6 +477,36 @@
       const open = $('sidebar').classList.toggle('open');
       $('filtersToggle').setAttribute('aria-expanded', String(open));
     });
+
+    // Your Picks
+    const setMyCount = v => { state.myPickCount = clamp(v, 1, 5); changed(); };
+    $('myMinus').addEventListener('click', () => setMyCount(state.myPickCount - 1));
+    $('myPlus').addEventListener('click', () => setMyCount(state.myPickCount + 1));
+    const choose = $('chooseDialog');
+    $('mySlots').addEventListener('click', e => {
+      const slot = e.target.closest('.myslot');
+      if (!slot) return;
+      const i = +slot.dataset.i;
+      if (e.target.closest('.clear')) { state.myPicks[i] = null; changed(); return; }
+      chooseSlot = i;
+      $('chooseSearch').value = '';
+      renderChoose();
+      choose.showModal();
+      $('chooseSearch').focus();
+    });
+    $('chooseSearch').addEventListener('input', renderChoose);
+    $('chooseSearch').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { const b = $('chooseList').querySelector('button'); if (b) b.click(); }
+    });
+    $('chooseList').addEventListener('click', e => {
+      const b = e.target.closest('button[data-k]');
+      if (!b) return;
+      state.myPicks[chooseSlot] = b.dataset.k;
+      choose.close();
+      changed();
+    });
+    $('closeChoose').addEventListener('click', () => choose.close());
+    choose.addEventListener('click', e => { if (e.target === choose) choose.close(); });
 
     // Weights dialog
     const dlg = $('weightsDialog');
