@@ -397,14 +397,16 @@
       const START = performance.now();
       const TOTAL = 2600;
       const FIRST = rolled.length === 1 ? TOTAL : 1300;
-      const lockAt = rolled.map((_, i) => rolled.length === 1 ? TOTAL : FIRST + (TOTAL - FIRST) * (i / (rolled.length - 1)));
+      const GAP = 500;   // extra pause between each hero reveal
+      const lockAt = rolled.map((_, i) => (rolled.length === 1 ? TOTAL : FIRST + (TOTAL - FIRST) * (i / (rolled.length - 1))) + GAP * i);
+      const END = lockAt[lockAt.length - 1];
       const locked = rolled.map(() => false);
       const nextSwap = rolled.map(() => 0);
 
       await new Promise(resolve => {
         function frame(now) {
           const t = now - START;
-          bar.style.width = Math.min(100, (t / TOTAL) * 100) + '%';
+          bar.style.width = Math.min(100, (t / END) * 100) + '%';
           rolled.forEach((c, i) => {
             if (locked[i]) return;
             if (t >= lockAt[i]) {
