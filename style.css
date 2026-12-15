@@ -386,3 +386,17 @@ body.results-mode .draft { display: block; }
 .yourhero small { color: #6ca0ff; font-weight: 800; text-transform: uppercase; font-size: 10px; margin-left: 4px; }
 .yourhero:not(.filled) .ph { font-size: 12px; }
 .card.chosen.counter { border-color: #6ca0ff !important; }
+
+/* Enemy damage types */
+.enemy-damage { margin-top: 12px; padding: 6px 8px; font-size: 14px; display: grid; gap: 6px; }
+.dmg-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dmg-bar { flex: 0 1 220px; height: 10px; border-radius: 3px; overflow: hidden; display: flex; background: var(--line); }
+.dmg-bar i { display: block; height: 100%; }
+.dmg-bar .m, .dmg-m { color: #b58cff; } .dmg-bar .m { background: #9b6cff; }
+.dmg-bar .p { background: #e5533d; } .dmg-p { color: #ff7b66; }
+.dmg-bar .u { background: #e8e4d8; } .dmg-u { color: var(--muted); }
+.dmg-tip { color: var(--muted); }
+.dmg-tip.lean { color: var(--good); font-weight: 700; }
+.dmg-picks { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--muted); }
+.dmg-picks span { margin-right: 4px; }
+.dmg-picks img { width: 26px; height: 26px; border-radius: 4px; }

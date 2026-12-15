@@ -398,7 +398,7 @@
       const TOTAL = 2600;
       const FIRST = rolled.length === 1 ? TOTAL : 1300;
       const GAP = 500;   // extra pause between each hero reveal
-      const lockAt = rolled.map((_, i) => (rolled.length === 1 ? TOTAL : FIRST + (TOTAL - FIRST) * (i / (rolled.length - 1))) + GAP * i);
+      const lockAt = rolled.map((_, i) => (rolled.length === 1 ? TOTAL : FIRST + (TOTAL - FIRST) * (i / (rolled.length - 1))) + GAP * i - 50 - 100 * i);   // trimmed: -0.05s on the first reveal, -0.1s on each later gap
       const END = lockAt[lockAt.length - 1];
       const locked = rolled.map(() => false);
       const nextSwap = rolled.map(() => 0);
@@ -546,6 +546,49 @@
       ? ROLES.filter((_, i) => enemies.reduce((s, e) => s + e.roles[i], 0) / enemies.length >= 3) : [];
     $('enemyInfo').textContent = !enemies.length ? 'Add their heroes to highlight counterpicks among your results.'
       : strong.length ? `Their lineup leans ${strong.join(', ')}.` : '';
+    renderEnemyDamage(enemies);
+  }
+
+  // ---------- Enemy damage types ----------
+  const DMG = window.DAMAGE_PROFILE || {}, DEF = window.DAMAGE_DEFENSE || { magic: {}, physical: {} };
+  const DMG_LEAN = 55;   // % of their damage that makes a lineup lean magic or physical
+  let enemyDamage = null;   // { magic, physical, pure, lean } in %, or null with no enemies
+  // Expected split of the enemy team's damage. Carries and nukers deal more of a team's damage, so they count more.
+  function damageSplit(enemies) {
+    let w = 0; const sum = [0, 0, 0];
+    for (const e of enemies) {
+      const p = DMG[e.key]; if (!p) continue;
+      const wt = 1 + 0.25 * e.roles[0] + 0.15 * e.roles[2];
+      p.forEach((v, i) => { sum[i] += v * wt; });
+      w += wt;
+    }
+    if (!w) return null;
+    const [magic, physical, pure] = sum.map(v => Math.round(v / w));
+    return { magic, physical, pure, lean: magic >= DMG_LEAN ? 'magic' : physical >= DMG_LEAN ? 'physical' : null };
+  }
+  function renderEnemyDamage(enemies) {
+    const box = $('enemyDamage');
+    enemyDamage = enemies.length ? damageSplit(enemies) : null;
+    if (!enemyDamage) { box.hidden = true; return; }
+    const d = enemyDamage;
+    const taken = new Set([...state.team, ...state.enemy].filter(Boolean));
+    const picks = d.lean ? Object.keys(DEF[d.lean]).filter(k => !taken.has(k) && byKey[k]).slice(0, 8) : [];
+    const tip = d.lean === 'magic' ? 'Mostly magic: spell immunity, magic resistance, dispels and Pipe of Insight help.'
+      : d.lean === 'physical' ? 'Mostly physical: armor, evasion, physical immunity and Ghost Scepter help.'
+      : 'Mixed damage: no single defense covers it.';
+    box.hidden = false;
+    box.innerHTML = `
+      <div class="dmg-row">
+        <b class="dmg-m">Magic ${d.magic}%</b>
+        <span class="dmg-bar" title="Expected share of their damage, weighted toward carries and nukers">
+          <i class="m" style="width:${d.magic}%"></i><i class="p" style="width:${d.physical}%"></i><i class="u" style="width:${d.pure}%"></i>
+        </span>
+        <b class="dmg-p">Physical ${d.physical}%</b>
+        ${d.pure ? `<span class="dmg-u">Pure ${d.pure}%</span>` : ''}
+      </div>
+      <div class="dmg-tip${d.lean ? ' lean' : ''}">${tip}</div>
+      ${picks.length ? `<div class="dmg-picks"><span>Strong into it:</span>${picks.map(k =>
+        `<img src="${imgIcon(k)}" alt="${esc(byKey[k].name)}" title="${esc(byKey[k].name)}: ${esc(DEF[d.lean][k])}">`).join('')}</div>` : ''}`;
   }
   function renderTeam() {
     renderEnemy();
@@ -652,7 +695,9 @@
     direct.sort((a, b) => a.rank - b.rank);
     const comp = compositionFits(h, enemies);
     // A strong counter: beats at least one enemy hero, or fits two or more gaps in their lineup.
-    if (!direct.length && comp.length < 2) return [];
+    // A clear answer to a heavily one-sided damage type also counts on its own.
+    const dmgFit = enemyDamage?.lean && DEF[enemyDamage.lean][h.key] && enemyDamage[enemyDamage.lean] >= 60;
+    if (!direct.length && comp.length < 2 && !dmgFit) return [];
     const lines = direct.map(d => `<b>Counters ${esc(d.e.name)}:</b> ${esc(d.why === 'STATS'
       ? `${d.e.name} wins less against ${h.name} than almost any other hero (high-MMR stats, 7.41–7.42)` : d.why)}`);
     if (lines.length > 2) lines.splice(1, lines.length - 1, `<b>Also counters</b> ${direct.slice(1).map(d => esc(d.e.name)).join(', ')}`);
@@ -666,8 +711,10 @@
     const avg = i => enemies.reduce((s, e) => s + e.roles[i], 0) / n;
     const R = Object.fromEntries(ROLES.map((r, i) => [r, i]));
     const fits = [];
+    const lean = enemyDamage?.lean;
+    if (lean && DEF[lean][h.key]) fits.push(`${enemyDamage[lean]}% ${lean} damage — ${DEF[lean][h.key]}`);
+    else if ((lean === 'magic' || avg(R.Nuker) >= 3) && h.roles[R.Durable] >= 4) fits.push('Tanky enough to survive their magic burst');
     if (avg(R.Escape) >= 2.5 && h.roles[R.Disabler] >= 4) fits.push('Strong lockdown for their elusive heroes');
-    if (avg(R.Nuker) >= 3 && h.roles[R.Durable] >= 4) fits.push('Tanky enough to survive their magic burst');
     if (avg(R.Initiator) >= 3 && h.roles[R.Escape] >= 4) fits.push('Hard to catch for their initiators');
     if (enemies.filter(e => e.roles[R.Carry] >= 4).length >= 2 && h.roles[R.Pusher] >= 4) fits.push('Pushes to end before their carries scale');
     if (avg(R.Durable) <= 1.5 && h.roles[R.Nuker] >= 4) fits.push('Their squishy lineup is easy to burst');
