@@ -294,7 +294,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 /* Results mode: hide the roll menu, give the cards the whole width */
 .results-bar, .draft { display: none; }
 body.results-mode .sidebar, body.results-mode .rollbar, body.results-mode .mypicks,
-body.results-mode #emptyState, body.results-mode #filtersToggle, body.results-mode #prevShow { display: none !important; }
+body.results-mode #emptyState, body.results-mode #filtersToggle { display: none !important; }
 body:not(.results-mode) #results, body:not(.results-mode) #notice { display: none !important; }
 body.results-mode .layout { grid-template-columns: 1fr; padding-top: 12px; }
 body.results-mode .results-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -400,3 +400,23 @@ body.results-mode .draft { display: block; }
 .dmg-picks { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--muted); }
 .dmg-picks span { margin-right: 4px; }
 .dmg-picks img { width: 26px; height: 26px; border-radius: 4px; }
+
+/* Recent Rolls */
+.hist-list { display: grid; gap: 6px; }
+.hist-row { display: grid; grid-template-columns: 110px auto minmax(170px, 1fr) auto; align-items: center; gap: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.hist-meta { display: grid; line-height: 1.25; }
+.hist-meta span { font-size: 12px; color: var(--muted); }
+.hist-heroes { display: flex; flex-wrap: wrap; gap: 4px; }
+.hist-heroes img { width: 34px; height: 34px; border-radius: 5px; border: 2px solid transparent; }
+.hist-heroes img.off { border-color: var(--orange); }
+.hist-heroes img.mine { border-color: var(--line); border-style: dashed; }
+.hist-heroes img.chosen { border: 2px solid #6ca0ff; box-shadow: 0 0 0 1px #6ca0ff; }
+.hist-heroes img.benched { filter: grayscale(1); opacity: .45; }
+.hist-draft { font-size: 13px; color: var(--muted); }
+.hist-draft b { color: #8db6ff; }
+.hist-row .btn { padding: 4px 10px; font-size: 13px; }
+@media (max-width: 860px) {
+  .hist-row { grid-template-columns: 1fr auto; }
+  .hist-heroes, .hist-draft { grid-column: 1 / -1; }
+  .hist-row .btn { grid-row: 1; grid-column: 2; }
+}

@@ -350,25 +350,29 @@
 
     const res = roll(n);
     const ctx = { roleMins: state.roleMins.slice(), positions: state.positions.slice(), posThreshold: state.posThreshold };
-    lastCtx = ctx;
     // Your own picks: added after the rolls, never removed from the roll pool, so repeats are possible.
     const mine = state.myPicks.slice(0, state.myPickCount).filter(Boolean)
       .map(k => ({ hero: byKey[k], ok: true, mine: true, misses: [] }));
     const all = [...res.picks, ...mine];
-    const prev = lastRoll;
+    const prev = history[0];
     const spin = state.suspense && res.picks.length > 0;
 
     rolling = spin;
-    lastRoll = all.length ? { picks: all } : null;
-    setMode(true);
+    // A new history entry. Roll Again keeps the current teammates and enemies; a roll from the menu starts empty.
+    const entry = { id: ++entrySeq, time: Date.now(), picks: all, ctx, notice: '',
+      draft: { team: state.team.slice(), enemy: state.enemy.slice(), chosen: -1, benched: [] } };
+    history.unshift(entry);
+    history.length = Math.min(history.length, MAX_HISTORY);
+    current = entry;
     const results = $('results');
-    results.innerHTML = '';
-    const np = all.length;
-    results.className = 'results' + (np === 1 ? ' n1' : np <= 3 ? ' few' : '');
-    results.style.setProperty('--cols', np);
+    results.innerHTML = '';   // clear the old cards first so their Your Pick doesn't carry over
+    results.dataset.entry = entry.id;
+    setMode(true);
+    setResultsGrid(all.length);
 
     // Notice text is set now (so the layout is final) but only shown after the reveal.
     showNotice(res, n);
+    entry.notice = $('notice').hidden ? '' : $('notice').textContent;
     $('notice').style.visibility = spin ? 'hidden' : '';
 
     // Start loading the result images right away so they are ready at reveal.
@@ -437,7 +441,6 @@
 
     $('notice').style.visibility = '';
     $('prevRoll').hidden = true;
-    lastRoll = all.length ? { picks: all } : null;
     rolling = false;
     fitResults();
     markDraft();
@@ -456,20 +459,93 @@
   }
 
   // ---------- Results view ----------
-  let lastRoll = null;   // { picks } of the most recent roll
-  let lastCtx = null;    // filters the most recent roll was shown with
+  // The last few rolls (newest first), each with its own Draft Helper data. Kept until the app closes.
+  const MAX_HISTORY = 5;
+  const history = [];
+  let entrySeq = 0;
+  let current = null;   // the history entry shown on the results screen
+
+  function setResultsGrid(np) {
+    const results = $('results');
+    results.className = 'results' + (np === 1 ? ' n1' : np <= 3 ? ' few' : '');
+    results.style.setProperty('--cols', np);
+  }
+
+  // Save the Draft Helper (teammates, enemies, your pick, Not Picking cards) into the roll on screen.
+  function captureDraft() {
+    if (!current) return;
+    const d = current.draft;
+    d.team = state.team.slice();
+    d.enemy = state.enemy.slice();
+    if ($('results').dataset.entry !== String(current.id)) return;   // its cards are not built yet
+    const cards = [...document.querySelectorAll('#results .card')];
+    d.chosen = cards.findIndex(c => c.classList.contains('chosen'));
+    d.benched = cards.map((c, i) => (c.classList.contains('benched') ? i : -1)).filter(i => i >= 0);
+  }
+
+  // Reopen a previous roll's results with its Draft Helper data.
+  function showEntry(entry) {
+    if (rolling || !entry) return;
+    current = entry;
+    state.team = entry.draft.team.slice();
+    state.enemy = entry.draft.enemy.slice();
+    save();
+    const results = $('results');
+    results.innerHTML = '';
+    results.dataset.entry = entry.id;
+    setResultsGrid(entry.picks.length);
+    entry.picks.forEach((p, i) => {
+      const c = document.createElement('article');
+      c.className = cardClass(p) + (entry.draft.chosen === i ? ' chosen' : '') + (entry.draft.benched.includes(i) ? ' benched' : '');
+      c.dataset.k = p.hero.key;
+      c.innerHTML = cardHTML(p, entry.ctx);
+      results.appendChild(c);
+    });
+    $('notice').hidden = !entry.notice;
+    $('notice').textContent = entry.notice;
+    $('notice').style.visibility = '';
+    setMode(true);
+  }
+
+  const ago = t => {
+    const m = Math.floor((Date.now() - t) / 60000);
+    return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`;
+  };
+  function renderHistory() {
+    $('history').hidden = !history.length;
+    $('historyList').innerHTML = history.map((e, n) => {
+      const d = e.draft;
+      const team = d.team.filter(Boolean).length, enemy = d.enemy.filter(Boolean).length;
+      const chosen = d.chosen >= 0 && e.picks[d.chosen];
+      const info = [chosen ? `Your pick: <b>${esc(chosen.hero.name)}</b>` : '',
+        team ? `${team} teammate${team === 1 ? '' : 's'}` : '', enemy ? `${enemy} enem${enemy === 1 ? 'y' : 'ies'}` : '']
+        .filter(Boolean).join(' · ');
+      const heroes = e.picks.map((p, i) => `<img class="${p.mine ? 'mine' : p.ok ? '' : 'off'}${d.chosen === i ? ' chosen' : ''}${d.benched.includes(i) ? ' benched' : ''}"
+        src="${imgIcon(p.hero.key)}" alt="${esc(p.hero.name)}" title="${esc(p.hero.name)}${d.chosen === i ? ' (your pick)' : ''}">`).join('');
+      return `<div class="hist-row">
+        <div class="hist-meta"><b>${n === 0 ? 'Latest Roll' : n === 1 ? 'Previous Roll' : `${n} Rolls Ago`}</b><span>${ago(e.time)}</span></div>
+        <div class="hist-heroes">${heroes}</div>
+        <div class="hist-draft">${info || '<span class="muted">No Draft Helper data</span>'}</div>
+        <button class="btn ghost" data-h="${e.id}">Show the Results</button>
+      </div>`;
+    }).join('');
+  }
 
   function setMode(resultsMode) {
     document.body.classList.toggle('results-mode', resultsMode);
     if (resultsMode) {
       $('prevRoll').hidden = true;
+      $('history').hidden = true;
       window.scrollTo(0, 0);
       renderTeam();
     } else {
+      captureDraft();
+      current = null;   // the roll keeps its Draft Helper data; the menu starts with an empty one
       resetDraft();
-      $('emptyState').hidden = !!lastRoll;
-      $('prevRoll').hidden = !lastRoll;
-      if (lastRoll) renderPrev(lastRoll);
+      $('emptyState').hidden = history.length > 0;
+      $('prevRoll').hidden = true;
+      $('notice').hidden = true;
+      renderHistory();
     }
     fitResults();
     $('legendPlay').textContent = state.posThreshold;
@@ -487,18 +563,15 @@
   // Add a hero you chose yourself to the end of the current results.
   function addResultCard(k) {
     const h = byKey[k];
-    if (!h || !lastRoll) return;
+    if (!h || !current) return;
     const p = { hero: h, ok: true, mine: true, misses: [] };
     const c = document.createElement('article');
     c.className = cardClass(p) + ' revealed';
     c.dataset.k = k;
-    c.innerHTML = cardHTML(p, lastCtx);
-    const results = $('results');
-    results.appendChild(c);
-    lastRoll.picks.push(p);
-    const np = lastRoll.picks.length;
-    results.className = 'results' + (np === 1 ? ' n1' : np <= 3 ? ' few' : '');
-    results.style.setProperty('--cols', np);
+    c.innerHTML = cardHTML(p, current.ctx);
+    $('results').appendChild(c);
+    current.picks.push(p);
+    setResultsGrid(current.picks.length);
     fitResults();
     markDraft();
     c.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -624,6 +697,7 @@
         `<img src="${imgIcon(k)}" alt="${esc(byKey[k].name)}" title="${esc(byKey[k].name)}: ${esc(DEF[d.lean][k])}">`).join('')}</div>` : ''}`;
   }
   function renderTeam() {
+    captureDraft();
     renderEnemy();
     const mineKey = document.querySelector('#results .card.chosen')?.dataset.k;
     const mine = mineKey && byKey[mineKey];
@@ -845,9 +919,12 @@
 
     $('rollBtn').addEventListener('click', doRoll);
     $('againBtn').addEventListener('click', doRoll);
-    $('addResultBtn').addEventListener('click', () => { if (!rolling && lastRoll) openChooser('extra', 0); });
+    $('addResultBtn').addEventListener('click', () => { if (!rolling && current) openChooser('extra', 0); });
     $('backBtn').addEventListener('click', () => { if (!rolling) setMode(false); });
-    $('prevShow').addEventListener('click', () => setMode(true));
+    $('historyList').addEventListener('click', e => {
+      const b = e.target.closest('button[data-h]');
+      if (b) showEntry(history.find(h => String(h.id) === b.dataset.h));
+    });
     $('toDraft').addEventListener('click', () => $('draft').scrollIntoView({ behavior: 'smooth', block: 'start' }));
     let fitQueued = false;
     window.addEventListener('resize', () => {
