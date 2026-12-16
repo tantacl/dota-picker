@@ -96,8 +96,7 @@
       }
       if (typeof s.suspense === 'boolean') state.suspense = s.suspense;
       if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
-      if (Array.isArray(s.team)) state.team = [0, 1, 2, 3].map(i => (byKey[s.team[i]] ? s.team[i] : null));
-      if (Array.isArray(s.enemy)) state.enemy = [0, 1, 2, 3, 4].map(i => (byKey[s.enemy[i]] ? s.enemy[i] : null));
+      // The Draft Helper (team, enemy) is not restored: it starts empty every time the app opens.
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
@@ -351,6 +350,7 @@
 
     const res = roll(n);
     const ctx = { roleMins: state.roleMins.slice(), positions: state.positions.slice(), posThreshold: state.posThreshold };
+    lastCtx = ctx;
     // Your own picks: added after the rolls, never removed from the roll pool, so repeats are possible.
     const mine = state.myPicks.slice(0, state.myPickCount).filter(Boolean)
       .map(k => ({ hero: byKey[k], ok: true, mine: true, misses: [] }));
@@ -359,6 +359,7 @@
     const spin = state.suspense && res.picks.length > 0;
 
     rolling = spin;
+    lastRoll = all.length ? { picks: all } : null;
     setMode(true);
     const results = $('results');
     results.innerHTML = '';
@@ -445,6 +446,7 @@
   const cardClass = p => 'card' + (p.mine ? ' mine' : p.ok ? '' : ' off');
 
   function setRollButtons(busy) {
+    $('addResultBtn').disabled = busy;
     [['rollBtn', 'Roll the Heroes'], ['againBtn', 'Roll Again']].forEach(([id, label]) => {
       const b = $(id);
       b.disabled = busy;
@@ -455,6 +457,7 @@
 
   // ---------- Results view ----------
   let lastRoll = null;   // { picks } of the most recent roll
+  let lastCtx = null;    // filters the most recent roll was shown with
 
   function setMode(resultsMode) {
     document.body.classList.toggle('results-mode', resultsMode);
@@ -463,12 +466,42 @@
       window.scrollTo(0, 0);
       renderTeam();
     } else {
+      resetDraft();
       $('emptyState').hidden = !!lastRoll;
       $('prevRoll').hidden = !lastRoll;
       if (lastRoll) renderPrev(lastRoll);
     }
     fitResults();
     $('legendPlay').textContent = state.posThreshold;
+  }
+
+  // Clear the Draft Helper: teammates, enemies and your pick.
+  function resetDraft() {
+    state.team = [null, null, null, null];
+    state.enemy = [null, null, null, null, null];
+    document.querySelectorAll('#results .card.chosen').forEach(c => c.classList.remove('chosen'));
+    save();
+    renderTeam();
+  }
+
+  // Add a hero you chose yourself to the end of the current results.
+  function addResultCard(k) {
+    const h = byKey[k];
+    if (!h || !lastRoll) return;
+    const p = { hero: h, ok: true, mine: true, misses: [] };
+    const c = document.createElement('article');
+    c.className = cardClass(p) + ' revealed';
+    c.dataset.k = k;
+    c.innerHTML = cardHTML(p, lastCtx);
+    const results = $('results');
+    results.appendChild(c);
+    lastRoll.picks.push(p);
+    const np = lastRoll.picks.length;
+    results.className = 'results' + (np === 1 ? ' n1' : np <= 3 ? ' few' : '');
+    results.style.setProperty('--cols', np);
+    fitResults();
+    markDraft();
+    c.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function renderPrev(r) {
@@ -812,6 +845,7 @@
 
     $('rollBtn').addEventListener('click', doRoll);
     $('againBtn').addEventListener('click', doRoll);
+    $('addResultBtn').addEventListener('click', () => { if (!rolling && lastRoll) openChooser('extra', 0); });
     $('backBtn').addEventListener('click', () => { if (!rolling) setMode(false); });
     $('prevShow').addEventListener('click', () => setMode(true));
     $('toDraft').addEventListener('click', () => $('draft').scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -932,8 +966,9 @@
     $('chooseList').addEventListener('click', e => {
       const b = e.target.closest('button[data-k]');
       if (!b) return;
-      state[chooseTarget.list][chooseTarget.i] = b.dataset.k;
       choose.close();
+      if (chooseTarget.list === 'extra') { addResultCard(b.dataset.k); return; }
+      state[chooseTarget.list][chooseTarget.i] = b.dataset.k;
       changed();
       renderTeam();
     });
