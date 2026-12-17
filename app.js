@@ -295,7 +295,7 @@
       <div class="portrait">
         <img class="hero-img" src="${imgCrop(h.key)}" alt="${esc(h.name)}" onerror="this.onerror=null;this.src='${imgWide(h.key)}'">
         <span class="picktag">Your Pick</span><span class="benchtag">Not Picking</span>
-        ${pick.mine ? '<span class="addtag">Added by You</span>' : pick.ok ? '' : '<span class="offtag">Doesn\'t match filters</span>'}
+        ${pick.mine ? '<span class="addtag">QUEST</span>' : pick.ok ? '' : '<span class="offtag">Doesn\'t match filters</span>'}
         <div class="nameplate">
           <span class="hname">${esc(h.name)}</span>
           <span class="attr ${h.attr}"><i></i>${ATTR[h.attr]} · <em class="atk" data-atk="${h.attack}">${h.attack === 'melee' ? 'Melee' : 'Ranged'}</em></span>
