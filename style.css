@@ -420,3 +420,14 @@ body.results-mode .draft { display: block; }
   .hist-heroes, .hist-draft { grid-column: 1 / -1; }
   .hist-row .btn { grid-row: 1; grid-column: 2; }
 }
+
+/* Draft Helper quick add */
+.quick { position: relative; margin-bottom: 8px; scroll-margin-top: 80px; }
+.quick-input { width: 100%; box-sizing: border-box; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 15px; }
+.quick-input:focus { outline: none; border-color: var(--good); box-shadow: 0 0 0 2px var(--good-bg); }
+.quick-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.quick-sug:empty { display: none; }
+.quick-sug button { display: flex; align-items: center; gap: 6px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px 3px 4px; font: inherit; font-size: 13px; cursor: pointer; }
+.quick-sug button img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
+.quick-sug button.sel { border-color: var(--good); background: var(--good-bg); font-weight: 700; }
+.quick-msg { font-size: 13px; color: var(--muted); padding: 3px 2px; }

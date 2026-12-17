@@ -957,6 +957,13 @@
       const tag = (e.target.tagName || '').toLowerCase();
       if (['input', 'select', 'textarea', 'button'].includes(tag)) return;
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); doRoll(); }
+      // T / E jump to the team or enemy quick-add box on the results screen.
+      const q = { t: 'quick-team', e: 'quick-enemy' }[e.key.toLowerCase()];
+      if (q && !e.ctrlKey && !e.metaKey && !e.altKey && document.body.classList.contains('results-mode')) {
+        e.preventDefault();
+        $(q).scrollIntoView({ behavior: 'smooth', block: 'start' });
+        $(q).focus({ preventScroll: true });
+      }
       if (e.key === 'Escape' && document.body.classList.contains('results-mode') && !rolling) setMode(false);
     });
 
@@ -1027,6 +1034,71 @@
       if (e.target.closest('.clear')) { state.enemy[i] = null; save(); renderTeam(); return; }
       openChooser('enemy', i);
     });
+    // Quick add: type heroes one after another (or comma-separated) and press Enter after each.
+    document.querySelectorAll('.quick').forEach(box => {
+      const list = box.dataset.list;
+      const input = box.querySelector('input'), sug = box.querySelector('.quick-sug');
+      let sel = 0, matches = [];
+      const taken = () => new Set([...state.team, ...state.enemy].filter(Boolean));
+      const full = () => !state[list].includes(null);
+      const find = q => searchHeroes(q).filter(h => !taken().has(h.key));
+      function show(msg) {
+        const q = input.value.split(',').pop().trim();
+        matches = q ? find(q).slice(0, 6) : [];
+        sel = Math.min(sel, Math.max(0, matches.length - 1));
+        if (!msg && q && !matches.length) {
+          const best = searchHeroes(q)[0];
+          msg = best ? `${best.name} is already picked` : 'No hero matches';
+        }
+        sug.innerHTML = msg ? `<span class="quick-msg">${esc(msg)}</span>`
+          : full() && document.activeElement === input ? '<span class="quick-msg">All slots are filled. Backspace removes the last hero.</span>'
+          : matches.map((h, i) => `<button type="button" data-k="${h.key}" class="${i === sel ? 'sel' : ''}" tabindex="-1">
+              <img src="${imgIcon(h.key)}" alt="">${esc(h.name)}</button>`).join('');
+      }
+      function add(k) {
+        const i = state[list].indexOf(null);
+        if (i < 0 || !byKey[k] || taken().has(k)) return false;
+        state[list][i] = k;
+        save(); renderTeam();
+        return true;
+      }
+      input.addEventListener('input', () => { sel = 0; show(); });
+      input.addEventListener('focus', () => show());
+      input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) sug.innerHTML = ''; }, 150));
+      input.addEventListener('keydown', e => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (matches.length) { sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length; show(); }
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          const parts = input.value.split(',').map(t => t.trim()).filter(Boolean);
+          if (!parts.length) { input.blur(); return; }   // Enter on an empty box closes it
+          const missed = [];
+          parts.forEach((t, j) => {
+            const h = j === parts.length - 1 && matches[sel] ? matches[sel] : find(t)[0];
+            if (!h || !add(h.key)) missed.push(t);
+          });
+          input.value = ''; sel = 0;
+          show(missed.length ? (full() ? `Full: couldn't add ${missed.join(', ')}` : `No match for ${missed.join(', ')}`) : '');
+        } else if (e.key === 'Backspace' && !input.value) {
+          const last = state[list].map((k, i) => (k ? i : -1)).filter(i => i >= 0).pop();
+          if (last !== undefined) { state[list][last] = null; save(); renderTeam(); show(); }
+        } else if (e.key === 'Escape') {
+          e.stopPropagation(); input.value = ''; input.blur();
+        }
+      });
+      sug.addEventListener('pointerdown', e => e.preventDefault());   // keep the keyboard open on phones
+      sug.addEventListener('click', e => {
+        const b = e.target.closest('button[data-k]');
+        if (!b) return;
+        add(b.dataset.k);
+        const parts = input.value.split(',');
+        parts.pop();
+        input.value = parts.length ? parts.join(',') + ', ' : '';
+        sel = 0; show(); input.focus();
+      });
+    });
+
     $('enemyClear').addEventListener('click', () => { state.enemy = [null, null, null, null, null]; save(); renderTeam(); });
     $('teamClear').addEventListener('click', () => { state.team = [null, null, null, null]; save(); renderTeam(); });
     function openChooser(list, i) {
