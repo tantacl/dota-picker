@@ -1,7 +1,7 @@
 // Offline support for the app files: network-first so updates show up right away.
 // Hero images come from Valve's CDN and use the normal browser cache.
-const CACHE = 'dota-picker-v110c';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'heroes.js', 'counters.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
+const CACHE = 'dota-picker-v110d';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'heroes.js', 'counters.js', 'manifest.webmanifest', 'icons/icon.svg?v=2', 'icons/icon-192.png?v=2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
