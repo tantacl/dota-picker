@@ -18,10 +18,10 @@
   <div class="brand">
     <img src="icons/icon.svg?v=2" alt="" width="28" height="28">
     <h1>Dota Hero Picker</h1>
-    <span class="labels"><span class="version">v1.1</span><span class="patch">Patch 7.42</span></span>
+    <span class="labels"><span class="version">v1.3</span><span class="patch">Patch 7.42</span></span>
   </div>
   <div class="topbar-actions">
-    <span class="updated" id="updated" data-ts="2026-12-19T05:14:42Z"></span>
+    <span class="updated" id="updated" data-ts="2026-12-19T05:23:33Z"></span>
     <button class="btn ghost" id="installBtn" hidden>Install the App</button>
     <button class="btn ghost only-mobile" id="filtersToggle" aria-expanded="false">Filters <span id="filterBadge" class="badge" hidden></span></button>
   </div>
@@ -126,6 +126,7 @@
       <div id="wyrHeroes" class="wyr-heroes"></div>
       <div class="wyr-foot">
         <span class="muted small">Your choices slowly tune your Hero Weights.</span>
+        <button class="btn ghost" id="syncOpen">Sync Across Devices</button>
         <button class="btn ghost" id="wyrTie">Can't Decide</button>
         <button class="btn ghost" id="wyrSkip">Show Me Others</button>
       </div>
@@ -186,6 +187,32 @@
     <button class="btn ghost" id="weightsShownZero">Set Shown to 0</button>
   </div>
   <div id="weightList" class="weight-list"></div>
+</dialog>
+
+<dialog id="syncDialog" class="dialog sync-dialog">
+  <div class="dialog-head">
+    <h2>Sync Across Devices</h2>
+    <button class="icon-btn" id="closeSync" aria-label="Close">✕</button>
+  </div>
+  <p class="muted small">Keeps your Hero Weights and what the mini-game has learned the same on your desktop and phone. They're saved in a private gist on your GitHub account.</p>
+  <div id="syncSetup">
+    <ol class="sync-steps">
+      <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Dota%20Hero%20Picker%20sync" target="_blank" rel="noopener">Create a GitHub Token</a> with only the <b>gist</b> permission (it's already ticked). Pick an expiration, then press Generate token and copy it.</li>
+      <li>Paste it below and press Connect. Do the same on your other device with the same token.</li>
+    </ol>
+    <div class="dialog-tools">
+      <input type="password" id="syncToken" placeholder="Paste your GitHub token" autocomplete="off" spellcheck="false">
+      <button class="btn" id="syncConnect">Connect</button>
+    </div>
+    <p class="muted small">The token is stored only on this device. When a second device connects, whichever device has more mini-game choices keeps its data.</p>
+  </div>
+  <div id="syncOn" hidden>
+    <div class="dialog-tools">
+      <button class="btn" id="syncNow">Sync Now</button>
+      <button class="btn ghost" id="syncOff">Stop Syncing on This Device</button>
+    </div>
+  </div>
+  <p id="syncStatus" class="sync-status small"></p>
 </dialog>
 
 <dialog id="chooseDialog" class="dialog">

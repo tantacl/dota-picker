@@ -97,15 +97,19 @@
       if (typeof s.suspense === 'boolean') state.suspense = s.suspense;
       if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
       // The Draft Helper (team, enemy) is not restored: it starts empty every time the app opens.
-      if (s.game && Array.isArray(s.game.theta) && s.game.theta.length === NFEAT && s.game.h && typeof s.game.h === 'object') {
-        state.game = { theta: s.game.theta.map(v => +v || 0), h: Object.fromEntries(Object.entries(s.game.h).filter(([k, g]) => byKey[k] && g && Number.isFinite(g.b))),
-          recent: (s.game.recent || []).filter(k => byKey[k]), rounds: +s.game.rounds || 0 };
-      }
+      const g = cleanGame(s.game); if (g) state.game = g;
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
+  // A saved or synced mini-game state, checked; null if it's missing or from an older model.
+  function cleanGame(g) {
+    if (!g || !Array.isArray(g.theta) || g.theta.length !== NFEAT || !g.h || typeof g.h !== 'object') return null;
+    return { theta: g.theta.map(v => +v || 0), h: Object.fromEntries(Object.entries(g.h).filter(([k, x]) => byKey[k] && x && Number.isFinite(x.b))),
+      recent: (Array.isArray(g.recent) ? g.recent : []).filter(k => byKey[k]), rounds: +g.rounds || 0 };
+  }
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* ignore */ }
+    syncNoteChange();
   }
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -1027,6 +1031,129 @@
     });
   }
 
+  // ---------- Sync across devices (private GitHub gist) ----------
+  // Syncs Hero Weights and the mini-game's learning. The token stays on this device.
+  const SYNC_KEY = 'dotaPicker.sync';
+  const SYNC_FILE = 'dota-picker-sync.json';
+  const SYNC_DESC = 'Dota Hero Picker sync (Hero Weights and mini-game learning)';
+  let sync = {};            // { token, gistId, updatedAt, syncedAt }
+  let syncSnap = '';        // what was last saved or pulled, to spot local changes
+  let syncTimer = 0, syncBusy = false, syncMsg = '', syncReady = false;
+  const syncSnapshot = () => JSON.stringify({ w: state.weights, g: state.game || null });
+  const syncSave = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch { /* ignore */ } };
+  async function gh(path, opts = {}) {
+    const res = await fetch(`https://api.github.com${path}`, { cache: 'no-store', ...opts,
+      headers: { Authorization: `Bearer ${sync.token}`, Accept: 'application/vnd.github+json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } });
+    if (res.status === 401) throw new Error('GitHub rejected the token. Check it has the gist permission and hasn\'t expired.');
+    if (!res.ok) throw new Error(`GitHub error ${res.status}.`);
+    return res.json();
+  }
+  const syncPayload = () => JSON.stringify({ v: 1, updatedAt: sync.updatedAt || Date.now(), weights: state.weights, game: state.game || null });
+
+  // Called by save(): a change to weights or learning gets pushed a few seconds later.
+  function syncNoteChange() {
+    if (!syncReady) return;   // loading the app is not a change
+    const snap = syncSnapshot();
+    if (snap === syncSnap) return;
+    syncSnap = snap;
+    sync.updatedAt = Date.now();
+    syncSave();
+    if (sync.token && sync.gistId) { clearTimeout(syncTimer); syncTimer = setTimeout(syncPush, 3000); }
+  }
+  async function syncPush(keepalive) {
+    if (!sync.token || !sync.gistId) return;
+    clearTimeout(syncTimer);
+    try {
+      await gh(`/gists/${sync.gistId}`, { method: 'PATCH', keepalive: !!keepalive, body: JSON.stringify({ files: { [SYNC_FILE]: { content: syncPayload() } } }) });
+      sync.syncedAt = Date.now(); syncSave(); syncMsg = '';
+    } catch (err) { syncMsg = err.message; }
+    renderSync();
+  }
+  function applyRemote(data) {
+    const w = {};
+    if (data.weights && typeof data.weights === 'object') {
+      for (const [k, v] of Object.entries(data.weights)) if (byKey[k] && Number.isFinite(+v)) w[k] = clamp(+v, 0, MAX_WEIGHT);
+    }
+    state.weights = w;
+    const g = cleanGame(data.game);
+    if (g) { state.game = g; game = g; } else { delete state.game; game = { theta: Array(NFEAT).fill(0), h: {}, recent: [], rounds: 0 }; }
+    sync.updatedAt = +data.updatedAt || Date.now();
+    syncSnap = syncSnapshot();
+    syncSave();
+    gameRound = null;
+    changed();
+    renderGame();
+  }
+  // Pull and reconcile. firstConnect: keep whichever side has more mini-game choices; otherwise the newest wins.
+  async function syncPull(firstConnect) {
+    if (!sync.token || syncBusy) return;
+    syncBusy = true; renderSync();
+    try {
+      if (!sync.gistId) {
+        const list = await gh('/gists?per_page=100');
+        sync.gistId = list.find(g => g.files && g.files[SYNC_FILE])?.id || '';
+        if (!sync.gistId) {
+          sync.updatedAt = sync.updatedAt || Date.now();
+          const made = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: SYNC_DESC, public: false, files: { [SYNC_FILE]: { content: syncPayload() } } }) });
+          sync.gistId = made.id; sync.syncedAt = Date.now(); syncSave(); syncMsg = '';
+          return;
+        }
+        syncSave();
+      }
+      const gist = await gh(`/gists/${sync.gistId}`);
+      const file = gist.files && gist.files[SYNC_FILE];
+      let remote = null;
+      try { remote = file && JSON.parse(file.content); } catch { /* bad file: overwrite it */ }
+      const localRounds = (state.game && state.game.rounds) || 0, remoteRounds = (remote && remote.game && remote.game.rounds) || 0;
+      const useRemote = remote && (firstConnect ? remoteRounds >= localRounds : (+remote.updatedAt || 0) > (sync.updatedAt || 0));
+      if (useRemote) { applyRemote(remote); sync.syncedAt = Date.now(); syncSave(); syncMsg = ''; }
+      else if (!remote || (sync.updatedAt || 0) !== (+remote.updatedAt || 0)) { syncBusy = false; await syncPush(); }
+      else { sync.syncedAt = Date.now(); syncSave(); syncMsg = ''; }
+    } catch (err) {
+      syncMsg = err.message;
+      if (/404/.test(err.message)) { sync.gistId = ''; syncSave(); }   // gist deleted: a new one is made next time
+    } finally { syncBusy = false; renderSync(); }
+  }
+  function syncAgo(t) {
+    const s = Math.round((Date.now() - t) / 1000);
+    return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(t).toLocaleDateString();
+  }
+  function renderSync() {
+    const on = !!sync.token;
+    $('syncOpen').textContent = on ? (syncMsg ? 'Sync: Problem' : 'Sync: On') : 'Sync Across Devices';
+    $('syncOpen').classList.toggle('warn', !!syncMsg);
+    $('syncSetup').hidden = on;
+    $('syncOn').hidden = !on;
+    $('syncStatus').textContent = syncMsg || (syncBusy ? 'Syncing…' : sync.syncedAt ? `Last synced ${syncAgo(sync.syncedAt)}.` : 'Not synced yet.');
+    $('syncStatus').classList.toggle('err', !!syncMsg);
+  }
+  function initSync() {
+    try { sync = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}') || {}; } catch { sync = {}; }
+    syncSnap = syncSnapshot();
+    syncReady = true;
+    renderSync();
+    const dlg = $('syncDialog');
+    $('syncOpen').addEventListener('click', () => { renderSync(); dlg.showModal(); });
+    $('closeSync').addEventListener('click', () => dlg.close());
+    $('syncConnect').addEventListener('click', async () => {
+      const t = $('syncToken').value.trim();
+      if (!t) { $('syncToken').focus(); return; }
+      sync = { token: t, gistId: '', updatedAt: sync.updatedAt || 0 };
+      $('syncToken').value = '';
+      syncMsg = '';
+      await syncPull(true);
+      if (syncMsg) { sync.token = ''; syncSave(); renderSync(); $('syncSetup').hidden = false; $('syncOn').hidden = true; }
+    });
+    $('syncNow').addEventListener('click', () => syncPull(false));
+    $('syncOff').addEventListener('click', () => { sync = { updatedAt: sync.updatedAt }; syncSave(); syncMsg = ''; renderSync(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!sync.token) return;
+      if (document.visibilityState === 'visible') syncPull(false);
+      else if (syncTimer) syncPush(true);   // send pending changes before the app is closed
+    });
+    if (sync.token) syncPull(false);
+  }
+
   function init() {
     load();
     if (TOUCH) { $('quick-team').placeholder = 'Add a teammate'; $('quick-enemy').placeholder = 'Add an enemy'; }
@@ -1037,6 +1164,7 @@
     changed();
     renderTeam();
     initGame();
+    initSync();
 
     $('posThreshold').addEventListener('change', e => { state.posThreshold = +e.target.value; changed(); });
     $('clearFilters').addEventListener('click', () => {
@@ -1085,7 +1213,7 @@
       shufTimer = setTimeout(() => { b.classList.remove('done'); b.querySelector('span').textContent = 'Shuffle Heroes'; }, 1200);
     });
     document.addEventListener('keydown', e => {
-      if ($('weightsDialog').open || $('chooseDialog').open) return;
+      if ($('weightsDialog').open || $('chooseDialog').open || $('syncDialog').open) return;
       const tag = (e.target.tagName || '').toLowerCase();
       if (['input', 'select', 'textarea', 'button'].includes(tag)) return;
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); doRoll(); }

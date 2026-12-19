@@ -481,3 +481,12 @@ body.results-mode .wyr { display: none; }
   .wyr-name { font-size: 13px; line-height: 1.2; }
   .wyr-roles { font-size: 10.5px; }
 }
+
+/* Sync */
+.sync-dialog { width: min(560px, 94vw); }
+.sync-steps { margin: 8px 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+.sync-steps a { color: var(--good); }
+#syncToken { flex: 1 1 220px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }
+.sync-status { color: var(--muted); margin: 6px 0 0; }
+.sync-status.err { color: var(--orange); }
+#syncOpen.warn { border-color: var(--orange); color: var(--orange); }
