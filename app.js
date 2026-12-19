@@ -949,13 +949,13 @@
 
   // Learn from a ranking (best first). Heroes from index tieFrom on are about equal ("Can't Decide"):
   // ranked ones still beat them, they just tie with each other. tieFrom = Infinity for a full ranking.
-  function learn(ranked, tieFrom = Infinity) {
+  function learn(ranked, tieFrom = Infinity, tieTo = ranked.length) {
     const feats = Object.fromEntries(ranked.map(k => [k, FEAT(byKey[k])]));
     const pairScale = ranked.length === 3 ? 0.7 : 1;
     const db = Object.fromEntries(ranked.map(k => [k, 0]));
     const dTheta = Array(NFEAT).fill(0);
     for (let i = 0; i < ranked.length; i++) for (let j = i + 1; j < ranked.length; j++) {
-      const a = ranked[i], b = ranked[j], tie = i >= tieFrom;
+      const a = ranked[i], b = ranked[j], tie = i >= tieFrom && j < tieTo;
       const p = sigm(G_SLOPE * (gScore(a) - gScore(b)));
       const g = ((tie ? 0.5 : 1) - p) * pairScale * (tie ? 0.6 : 1);
       const rate = k => Math.max(0.15, 0.7 / (1 + 0.3 * gHero(k).n));
@@ -989,12 +989,13 @@
     }
     $('wyrCount').textContent = game.rounds ? `${game.rounds} choice${game.rounds === 1 ? '' : 's'} made` : '';
     if (!gameRound) { box.innerHTML = '<p class="muted small">At least 2 heroes need a weight above 0.</p>'; return; }
-    const { keys, order } = gameRound;
-    $('wyrHint').textContent = keys.length === 3 ? 'Tap them from favorite to least favorite.' : 'Tap the one you would rather play.';
+    const { keys, order, last } = gameRound;
+    $('wyrHint').textContent = (keys.length === 3 ? 'Tap them from favorite to least favorite.' : 'Tap the one you would rather play.')
+      + (TOUCH ? ' Long-press for last.' : ' Ctrl+click for last.');
     box.className = `wyr-heroes n${keys.length}`;
     box.innerHTML = keys.map(k => {
-      const h = byKey[k], r = order.indexOf(k);
-      return `<button class="wyr-hero${r >= 0 ? ' ranked' : ''}" data-k="${k}" aria-label="${esc(h.name)}">
+      const h = byKey[k], r = k === last ? keys.length - 1 : order.indexOf(k);
+      return `<button class="wyr-hero${r >= 0 ? ' ranked' : ''}${k === last ? ' last' : ''}" data-k="${k}" aria-label="${esc(h.name)}">
         <img src="${imgCrop(k)}" alt="" onerror="this.onerror=null;this.src='${imgWide(k)}'">
         ${r >= 0 ? `<span class="wyr-rank">${['1st', '2nd', '3rd'][r]}</span>` : ''}
         <span class="wyr-name">${esc(h.name)}</span>
@@ -1007,23 +1008,49 @@
     box.classList.add('fade');
     setTimeout(() => { renderGame(); box.classList.remove('fade'); }, 180);
   }
+  // Click: next place in the ranking (click a ranked hero again to undo). last: rank it at the bottom.
+  function rankHero(k, last) {
+    const g = gameRound, { keys, order } = g;
+    const at = order.indexOf(k);
+    if (last) {
+      if (at >= 0) order.splice(at, 1);
+      g.last = g.last === k ? null : k;
+    } else if (g.last === k) {
+      g.last = null;
+    } else if (at >= 0) {
+      order.splice(at);
+    } else {
+      order.push(k);
+    }
+    // One hero left unplaced: its place is known.
+    const open = keys.filter(x => !order.includes(x) && x !== g.last);
+    if (open.length === 1 && order.length + (g.last ? 1 : 0) === keys.length - 1) order.push(open[0]);
+    renderGame();
+    if (order.length + (g.last ? 1 : 0) === keys.length) {
+      g.done = true;
+      const ranked = [...order, ...(g.last ? [g.last] : [])];
+      setTimeout(() => { learn(ranked); nextRound(); }, 320);
+    }
+  }
   function initGame() {
     if (state.game) game = state.game;
     renderGame();
     $('wyrHeroes').addEventListener('click', e => {
       const btn = e.target.closest('.wyr-hero');
       if (!btn || !gameRound || gameRound.done) return;
-      const { keys, order } = gameRound, k = btn.dataset.k;
-      const at = order.indexOf(k);
-      if (at >= 0) order.splice(at); else order.push(k);
-      if (order.length === keys.length - 1) order.push(keys.find(x => !order.includes(x)));
-      renderGame();
-      if (order.length === keys.length) {
-        gameRound.done = true;
-        setTimeout(() => { learn(order.slice()); nextRound(); }, 320);
-      }
+      rankHero(btn.dataset.k, e.ctrlKey || e.metaKey);
     });
-    $('wyrTie').addEventListener('click', () => { if (gameRound && !gameRound.done) { learn([...gameRound.order, ...gameRound.keys.filter(k => !gameRound.order.includes(k))], gameRound.order.length); nextRound(); } });
+    // Long-press (phone) or right-click ranks a hero last, like Ctrl+click.
+    $('wyrHeroes').addEventListener('contextmenu', e => {
+      const btn = e.target.closest('.wyr-hero');
+      if (!btn || !gameRound || gameRound.done) return;
+      e.preventDefault();
+      rankHero(btn.dataset.k, true);
+    });
+    $('wyrTie').addEventListener('click', () => { if (gameRound && !gameRound.done) { // Ranked heroes stay above the unranked ones, a last-ranked hero stays below them; the unranked ones tie.
+      const { keys, order, last } = gameRound;
+      const rest = keys.filter(k => !order.includes(k) && k !== last);
+      learn([...order, ...rest, ...(last ? [last] : [])], order.length, order.length + rest.length); nextRound(); } });
     $('wyrSkip').addEventListener('click', () => {
       if (gameRound) game.recent = [...gameRound.keys, ...game.recent].slice(0, G_RECENT);
       nextRound();
