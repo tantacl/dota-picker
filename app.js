@@ -99,6 +99,7 @@
       // The Draft Helper itself starts empty; the latest roll keeps its own teammates and enemies (see lastRoll).
       const g = cleanGame(s.game); if (g) state.game = g;
       if (s.lastRoll) state.lastRoll = s.lastRoll;
+      if (Array.isArray(s.gameUndo)) state.gameUndo = s.gameUndo.filter(u => u && u.game && Array.isArray(u.keys) && u.weights).slice(0, 5);
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
@@ -940,6 +941,7 @@
   const NFEAT = FEAT(HEROES[0]).length;
   const G_SLOPE = 1.5;           // win chance = logistic(G_SLOPE × score gap)
   const G_MIN_W = 0.5, G_MAX_W = 10;   // the game never excludes a hero, and never raises one past 10
+  const G_UNDO = 5;              // choices Undo can take back, newest first
   const G_RECENT = 14;           // heroes shown this recently are mostly left out
   const sigm = x => 1 / (1 + Math.exp(-x));
   const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
@@ -990,6 +992,8 @@
   // Learn from a ranking (best first). Heroes from index tieFrom on are about equal ("Can't Decide"):
   // ranked ones still beat them, they just tie with each other. tieFrom = Infinity for a full ranking.
   function learn(ranked, tieFrom = Infinity, tieTo = ranked.length) {
+    // Saved so Undo can take this choice back: the learning before it, the matchup, and each weight it changes.
+    const undo = { game: JSON.parse(JSON.stringify(game)), keys: gameRound ? gameRound.keys.slice() : ranked.slice(), weights: {} };
     const feats = Object.fromEntries(ranked.map(k => [k, FEAT(byKey[k])]));
     const pairScale = ranked.length === 3 ? 0.7 : 1;
     const db = Object.fromEntries(ranked.map(k => [k, 0]));
@@ -1013,12 +1017,28 @@
       const nw = clamp(w + Math.sign(diff) * Math.min(1, Math.floor(Math.abs(diff) * 2) / 2), Math.min(w, G_MIN_W), Math.max(w, G_MAX_W));
       if (nw === 1) delete state.weights[k]; else state.weights[k] = nw;
       game.h[k].w = nw;
+      undo.weights[k] = [w, nw];
       // Keep the hero's score where the model put it, even though the weight moved only part of the way.
     }
     game.rounds++;
     game.recent = [...ranked, ...game.recent].slice(0, G_RECENT);
     state.game = game;
+    state.gameUndo = [undo, ...(state.gameUndo || [])].slice(0, G_UNDO);
     changed();
+  }
+  // Take back the latest choice: its learning, its weight changes, and show its heroes again.
+  function undoChoice() {
+    const u = (state.gameUndo || [])[0];
+    if (!u) return;
+    state.gameUndo = state.gameUndo.slice(1);
+    for (const [k, [before, after]] of Object.entries(u.weights)) {
+      if (!byKey[k] || weightOf(byKey[k]) !== after) continue;   // changed by hand since: leave it
+      if (before === 1) delete state.weights[k]; else state.weights[k] = before;
+    }
+    game = state.game = cleanGame(u.game) || game;
+    gameRound = { keys: u.keys.filter(k => byKey[k]), order: [] };
+    changed();
+    renderGame();
   }
 
   function renderGame() {
@@ -1027,6 +1047,7 @@
       const keys = pickMatchup();
       gameRound = keys && { keys, order: [] };
     }
+    $('wyrUndo').disabled = !(state.gameUndo || []).length;
     $('wyrCount').textContent = game.rounds ? `${game.rounds} choice${game.rounds === 1 ? '' : 's'} made` : '';
     if (!gameRound) { box.innerHTML = '<p class="muted small">At least 2 heroes need a weight above 0.</p>'; return; }
     const { keys, order, last } = gameRound;
@@ -1111,6 +1132,11 @@
       const { keys, order, last } = gameRound;
       const rest = keys.filter(k => !order.includes(k) && k !== last);
       learn([...order, ...rest, ...(last ? [last] : [])], order.length, order.length + rest.length); nextRound(); } });
+    $('wyrUndo').addEventListener('click', () => {
+      if (gameRound && gameRound.done) return;   // a choice is being saved
+      $('wyrHeroes').classList.add('fade');
+      setTimeout(() => { undoChoice(); $('wyrHeroes').classList.remove('fade'); }, 180);
+    });
     $('wyrSkip').addEventListener('click', () => {
       if (gameRound) game.recent = [...gameRound.keys, ...game.recent].slice(0, G_RECENT);
       nextRound();
@@ -1163,6 +1189,7 @@
     }
     state.weights = w;
     const g = cleanGame(data.game);
+    state.gameUndo = [];   // undo steps belong to the learning that was just replaced
     if (g) { state.game = g; game = g; } else { delete state.game; game = { theta: Array(NFEAT).fill(0), h: {}, recent: [], rounds: 0 }; }
     if (Array.isArray(data.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[data.myPicks[i]] ? data.myPicks[i] : null));
     if (Number.isInteger(data.myPickCount)) state.myPickCount = clamp(data.myPickCount, 1, 5);

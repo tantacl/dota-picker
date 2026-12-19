@@ -492,3 +492,4 @@ body.results-mode .wyr { display: none; }
 .sync-status { color: var(--muted); margin: 6px 0 0; }
 .sync-status.err { color: var(--orange); }
 #syncOpen.warn { border-color: var(--orange); color: var(--orange); }
+#wyrUndo:disabled { opacity: .4; cursor: default; }
