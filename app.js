@@ -947,14 +947,15 @@
     return keys.sort(() => Math.random() - 0.5);
   }
 
-  // Learn from a ranking (best first). tie = "Can't Decide": every hero is about equal.
-  function learn(ranked, tie) {
+  // Learn from a ranking (best first). Heroes from index tieFrom on are about equal ("Can't Decide"):
+  // ranked ones still beat them, they just tie with each other. tieFrom = Infinity for a full ranking.
+  function learn(ranked, tieFrom = Infinity) {
     const feats = Object.fromEntries(ranked.map(k => [k, FEAT(byKey[k])]));
     const pairScale = ranked.length === 3 ? 0.7 : 1;
     const db = Object.fromEntries(ranked.map(k => [k, 0]));
     const dTheta = Array(NFEAT).fill(0);
     for (let i = 0; i < ranked.length; i++) for (let j = i + 1; j < ranked.length; j++) {
-      const a = ranked[i], b = ranked[j];
+      const a = ranked[i], b = ranked[j], tie = i >= tieFrom;
       const p = sigm(G_SLOPE * (gScore(a) - gScore(b)));
       const g = ((tie ? 0.5 : 1) - p) * pairScale * (tie ? 0.6 : 1);
       const rate = k => Math.max(0.15, 0.7 / (1 + 0.3 * gHero(k).n));
@@ -1019,10 +1020,10 @@
       renderGame();
       if (order.length === keys.length) {
         gameRound.done = true;
-        setTimeout(() => { learn(order.slice(), false); nextRound(); }, 320);
+        setTimeout(() => { learn(order.slice()); nextRound(); }, 320);
       }
     });
-    $('wyrTie').addEventListener('click', () => { if (gameRound && !gameRound.done) { learn(gameRound.keys, true); nextRound(); } });
+    $('wyrTie').addEventListener('click', () => { if (gameRound && !gameRound.done) { learn([...gameRound.order, ...gameRound.keys.filter(k => !gameRound.order.includes(k))], gameRound.order.length); nextRound(); } });
     $('wyrSkip').addEventListener('click', () => {
       if (gameRound) game.recent = [...gameRound.keys, ...game.recent].slice(0, G_RECENT);
       nextRound();
