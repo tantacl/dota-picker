@@ -96,7 +96,7 @@
       }
       if (typeof s.suspense === 'boolean') state.suspense = s.suspense;
       if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
-      // The Draft Helper (team, enemy) is not restored: it starts empty every time the app opens.
+      // The Draft Helper itself starts empty; the latest roll keeps its own teammates and enemies (see lastRoll).
       const g = cleanGame(s.game); if (g) state.game = g;
       if (s.lastRoll) state.lastRoll = s.lastRoll;
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
@@ -475,8 +475,9 @@
   let entrySeq = 0;
   let current = null;   // the history entry shown on the results screen
   // The latest roll, saved so it survives closing the app and syncs between devices.
-  // Its Your Pick / Not Picking marks are kept; the Draft Helper's teammates and enemies are not.
+  // It keeps its Your Pick / Not Picking marks and its Draft Helper teammates and enemies.
   const packRoll = e => ({ time: e.time, ctx: e.ctx, notice: e.notice || '', chosen: e.draft.chosen, benched: e.draft.benched.slice(),
+    team: e.draft.team.slice(), enemy: e.draft.enemy.slice(),
     picks: e.picks.map(p => ({ k: p.hero.key, ok: !!p.ok, mine: !!p.mine, misses: p.misses || [] })) });
   function unpackRoll(r) {
     if (!r || !Array.isArray(r.picks)) return null;
@@ -488,7 +489,8 @@
       positions: Array.isArray(c.positions) ? c.positions.filter(i => POSITIONS[i]) : [], posThreshold: clamp(+c.posThreshold || 3, 1, 5) };
     const n = picks.length;
     return { id: ++entrySeq, time: +r.time || Date.now(), picks, ctx, notice: String(r.notice || ''),
-      draft: { team: [null, null, null, null], enemy: [null, null, null, null, null],
+      draft: { team: [0, 1, 2, 3].map(i => (Array.isArray(r.team) && byKey[r.team[i]] ? r.team[i] : null)),
+        enemy: [0, 1, 2, 3, 4].map(i => (Array.isArray(r.enemy) && byKey[r.enemy[i]] ? r.enemy[i] : null)),
         chosen: Number.isInteger(r.chosen) && r.chosen < n ? r.chosen : -1,
         benched: Array.isArray(r.benched) ? r.benched.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [] } };
   }
@@ -499,7 +501,6 @@
     const top = history[0];
     if (top && top.time === e.time) {
       if (current === top) return;   // it's open on the results screen: leave it alone
-      e.draft.team = top.draft.team; e.draft.enemy = top.draft.enemy;
       history[0] = e;
     } else if (!top || e.time > top.time) {
       history.unshift(e);
@@ -553,12 +554,15 @@
 
   const ago = t => {
     const m = Math.floor((Date.now() - t) / 60000);
-    return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`;
+    return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
   };
+  // A roll becomes a Game once all 4 teammates and all 5 enemies are filled in.
+  const isGame = e => e.draft.team.every(Boolean) && e.draft.enemy.every(Boolean);
   function renderHistory() {
     $('history').hidden = !history.length;
+    $('historyTitle').textContent = history.some(isGame) ? (history.every(isGame) ? 'Recent Games' : 'Recent Rolls and Games') : 'Recent Rolls';
     $('historyList').innerHTML = history.map((e, n) => {
-      const d = e.draft;
+      const d = e.draft, game = isGame(e), kind = game ? 'Game' : 'Roll';
       const team = d.team.filter(Boolean).length, enemy = d.enemy.filter(Boolean).length;
       const chosen = d.chosen >= 0 && e.picks[d.chosen];
       const info = [chosen ? `Your pick: <b>${esc(chosen.hero.name)}</b>` : '',
@@ -567,10 +571,10 @@
       const heroes = e.picks.map((p, i) => `<img class="${p.mine ? 'mine' : p.ok ? '' : 'off'}${d.chosen === i ? ' chosen' : ''}${d.benched.includes(i) ? ' benched' : ''}"
         src="${imgIcon(p.hero.key)}" alt="${esc(p.hero.name)}" title="${esc(p.hero.name)}${d.chosen === i ? ' (your pick)' : ''}">`).join('');
       return `<div class="hist-row">
-        <div class="hist-meta"><b>${n === 0 ? 'Latest Roll' : n === 1 ? 'Previous Roll' : `${n} Rolls Ago`}</b><span>${ago(e.time)}</span></div>
+        <div class="hist-meta"><b>${n === 0 ? `Latest ${kind}` : n === 1 ? `Previous ${kind}` : game ? `Game, ${n} Rolls Ago` : `${n} Rolls Ago`}</b><span>${ago(e.time)}</span></div>
         <div class="hist-heroes">${heroes}</div>
         <div class="hist-draft">${info || '<span class="muted">No Draft Helper data</span>'}</div>
-        <button class="btn ghost" data-h="${e.id}">Show the Results</button>
+        <button class="btn ghost" data-h="${e.id}">${game ? 'Show the Game' : 'Show the Results'}</button>
       </div>`;
     }).join('');
   }
