@@ -21,7 +21,7 @@
     <span class="labels"><span class="version">v1.1</span><span class="patch">Patch 7.42</span></span>
   </div>
   <div class="topbar-actions">
-    <span class="updated" id="updated" data-ts="2026-12-19T05:04:18Z"></span>
+    <span class="updated" id="updated" data-ts="2026-12-19T05:14:42Z"></span>
     <button class="btn ghost" id="installBtn" hidden>Install the App</button>
     <button class="btn ghost only-mobile" id="filtersToggle" aria-expanded="false">Filters <span id="filterBadge" class="badge" hidden></span></button>
   </div>
@@ -115,6 +115,20 @@
     <section id="history" class="prev-roll history" hidden>
       <div class="prev-head"><h2>Recent Rolls</h2></div>
       <div id="historyList" class="hist-list"></div>
+    </section>
+
+    <section id="wyr" class="wyr">
+      <div class="wyr-head">
+        <h2>Who Would You Rather Play?</h2>
+        <span class="hint" id="wyrHint"></span>
+        <span class="wyr-count" id="wyrCount"></span>
+      </div>
+      <div id="wyrHeroes" class="wyr-heroes"></div>
+      <div class="wyr-foot">
+        <span class="muted small">Your choices slowly tune your Hero Weights.</span>
+        <button class="btn ghost" id="wyrTie">Can't Decide</button>
+        <button class="btn ghost" id="wyrSkip">Show Me Others</button>
+      </div>
     </section>
 
     <div id="notice" class="notice" hidden></div>

@@ -97,6 +97,10 @@
       if (typeof s.suspense === 'boolean') state.suspense = s.suspense;
       if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
       // The Draft Helper (team, enemy) is not restored: it starts empty every time the app opens.
+      if (s.game && Array.isArray(s.game.theta) && s.game.theta.length === NFEAT && s.game.h && typeof s.game.h === 'object') {
+        state.game = { theta: s.game.theta.map(v => +v || 0), h: Object.fromEntries(Object.entries(s.game.h).filter(([k, g]) => byKey[k] && g && Number.isFinite(g.b))),
+          recent: (s.game.recent || []).filter(k => byKey[k]), rounds: +s.game.rounds || 0 };
+      }
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
@@ -882,6 +886,147 @@
     el.title = d.toString();
   }
 
+  // ---------- Who Would You Rather Play? ----------
+  // A preference model that tunes Hero Weights from your choices.
+  // Each hero's score (log2 of the weight it should have) = what your taste in its kind of hero predicts
+  // (roles, positions, attack type, attribute) + what is learned about that hero itself.
+  // Matchups are chosen where the answer is least predictable, so every choice teaches something.
+  const ATTRS = ['str', 'agi', 'int', 'all'];
+  const FEAT = h => [...h.roles.map(v => v / 5), ...h.pos.map(v => v / 5), h.attack === 'melee' ? 1 : 0, ...ATTRS.map(a => (h.attr === a ? 1 : 0))];
+  const NFEAT = FEAT(HEROES[0]).length;
+  const G_SLOPE = 1.5;           // win chance = logistic(G_SLOPE × score gap)
+  const G_MIN_W = 0.5, G_MAX_W = 10;   // the game never excludes a hero, and never raises one past 10
+  const G_RECENT = 14;           // heroes shown this recently are mostly left out
+  const sigm = x => 1 / (1 + Math.exp(-x));
+  const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+  let game = { theta: Array(NFEAT).fill(0), h: {}, recent: [], rounds: 0 };
+  let gameRound = null;          // { keys: [...], order: [...] }
+
+  // The learned state of hero k: { b: own offset, n: times compared }. A weight you changed by hand re-anchors it.
+  function gHero(k) {
+    const h = byKey[k], w = weightOf(h), taste = dot(game.theta, FEAT(h));
+    let g = game.h[k];
+    if (!g) {
+      g = game.h[k] = { b: k in state.weights ? Math.log2(Math.max(w, 0.25)) - taste : 0, n: 0, w };
+    } else if (g.w !== w) {
+      g.b = Math.log2(Math.max(w, 0.25)) - taste; g.w = w;
+    }
+    return g;
+  }
+  const gScore = k => clamp(dot(game.theta, FEAT(byKey[k])) + gHero(k).b, Math.log2(G_MIN_W), Math.log2(G_MAX_W));
+  const gUnsure = k => 1 / Math.sqrt(1 + gHero(k).n);
+
+  function pickMatchup() {
+    const pool = HEROES.filter(h => weightOf(h) > 0).map(h => h.key);
+    if (pool.length < 2) return null;
+    const recent = new Set(game.recent);
+    const fresh = k => (recent.has(k) ? 0.08 : 1);
+    const pickBy = (list, f) => {
+      const ws = list.map(f), tot = ws.reduce((a, b) => a + b, 0);
+      let r = Math.random() * tot;
+      for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r <= 0) return list[i]; }
+      return list[list.length - 1];
+    };
+    // Start from a hero the model knows little about...
+    const anchor = pickBy(pool, k => gUnsure(k) ** 2 * fresh(k));
+    // ...and pair it with heroes whose outcome is closest to a coin flip.
+    const info = (a, b) => { const p = sigm(G_SLOPE * (gScore(a) - gScore(b))); return p * (1 - p); };
+    const keys = [anchor];
+    const known = pool.filter(k => gHero(k).n > 0).length;
+    const size = pool.length >= 3 && (known < pool.length * 0.6 || Math.random() < 0.5) ? 3 : 2;
+    while (keys.length < size) {
+      const cands = pool.filter(k => !keys.includes(k));
+      const scored = cands.map(k => ({ k, s: Math.min(...keys.map(o => info(o, k))) * (0.5 + gUnsure(k)) * fresh(k) * (0.6 + 0.8 * Math.random()) }));
+      scored.sort((a, b) => b.s - a.s);
+      keys.push(scored[0].k);
+    }
+    return keys.sort(() => Math.random() - 0.5);
+  }
+
+  // Learn from a ranking (best first). tie = "Can't Decide": every hero is about equal.
+  function learn(ranked, tie) {
+    const feats = Object.fromEntries(ranked.map(k => [k, FEAT(byKey[k])]));
+    const pairScale = ranked.length === 3 ? 0.7 : 1;
+    const db = Object.fromEntries(ranked.map(k => [k, 0]));
+    const dTheta = Array(NFEAT).fill(0);
+    for (let i = 0; i < ranked.length; i++) for (let j = i + 1; j < ranked.length; j++) {
+      const a = ranked[i], b = ranked[j];
+      const p = sigm(G_SLOPE * (gScore(a) - gScore(b)));
+      const g = ((tie ? 0.5 : 1) - p) * pairScale * (tie ? 0.6 : 1);
+      const rate = k => Math.max(0.15, 0.7 / (1 + 0.3 * gHero(k).n));
+      db[a] += rate(a) * g; db[b] -= rate(b) * g;
+      feats[a].forEach((v, f) => { dTheta[f] += 0.12 * g * (v - feats[b][f]); });
+    }
+    game.theta = game.theta.map((t, f) => (t + dTheta[f]) * 0.995);   // the small decay keeps taste from running away
+    for (const k of ranked) { const g = gHero(k); g.b += db[k]; g.n++; }
+    // Move each shown hero's weight toward what the model now thinks: by 0.5 or 1, or not at all.
+    for (const k of ranked) {
+      const h = byKey[k], w = weightOf(h);
+      const target = Math.round(2 ** gScore(k) * 2) / 2;
+      const diff = target - w;
+      if (Math.abs(diff) < 0.5) continue;
+      const nw = clamp(w + Math.sign(diff) * Math.min(1, Math.floor(Math.abs(diff) * 2) / 2), Math.min(w, G_MIN_W), Math.max(w, G_MAX_W));
+      if (nw === 1) delete state.weights[k]; else state.weights[k] = nw;
+      game.h[k].w = nw;
+      // Keep the hero's score where the model put it, even though the weight moved only part of the way.
+    }
+    game.rounds++;
+    game.recent = [...ranked, ...game.recent].slice(0, G_RECENT);
+    state.game = game;
+    changed();
+  }
+
+  function renderGame() {
+    const box = $('wyrHeroes');
+    if (!gameRound) {
+      const keys = pickMatchup();
+      gameRound = keys && { keys, order: [] };
+    }
+    $('wyrCount').textContent = game.rounds ? `${game.rounds} choice${game.rounds === 1 ? '' : 's'} made` : '';
+    if (!gameRound) { box.innerHTML = '<p class="muted small">At least 2 heroes need a weight above 0.</p>'; return; }
+    const { keys, order } = gameRound;
+    $('wyrHint').textContent = keys.length === 3 ? 'Tap them from favorite to least favorite.' : 'Tap the one you would rather play.';
+    box.className = `wyr-heroes n${keys.length}`;
+    box.innerHTML = keys.map(k => {
+      const h = byKey[k], r = order.indexOf(k);
+      const top = ROLES.filter((_, i) => h.roles[i] >= 3).slice(0, 3).join(' · ');
+      return `<button class="wyr-hero${r >= 0 ? ' ranked' : ''}" data-k="${k}" aria-label="${esc(h.name)}">
+        <img src="${imgCrop(k)}" alt="" onerror="this.onerror=null;this.src='${imgWide(k)}'">
+        ${r >= 0 ? `<span class="wyr-rank">${['1st', '2nd', '3rd'][r]}</span>` : ''}
+        <span class="wyr-name">${esc(h.name)}</span>
+        <span class="wyr-roles">${top}</span>
+      </button>`;
+    }).join('');
+  }
+  function nextRound() {
+    gameRound = null;
+    const box = $('wyrHeroes');
+    box.classList.add('fade');
+    setTimeout(() => { renderGame(); box.classList.remove('fade'); }, 180);
+  }
+  function initGame() {
+    if (state.game) game = state.game;
+    renderGame();
+    $('wyrHeroes').addEventListener('click', e => {
+      const btn = e.target.closest('.wyr-hero');
+      if (!btn || !gameRound || gameRound.done) return;
+      const { keys, order } = gameRound, k = btn.dataset.k;
+      const at = order.indexOf(k);
+      if (at >= 0) order.splice(at); else order.push(k);
+      if (order.length === keys.length - 1) order.push(keys.find(x => !order.includes(x)));
+      renderGame();
+      if (order.length === keys.length) {
+        gameRound.done = true;
+        setTimeout(() => { learn(order.slice(), false); nextRound(); }, 320);
+      }
+    });
+    $('wyrTie').addEventListener('click', () => { if (gameRound && !gameRound.done) { learn(gameRound.keys, true); nextRound(); } });
+    $('wyrSkip').addEventListener('click', () => {
+      if (gameRound) game.recent = [...gameRound.keys, ...game.recent].slice(0, G_RECENT);
+      nextRound();
+    });
+  }
+
   function init() {
     load();
     if (TOUCH) { $('quick-team').placeholder = 'Add a teammate'; $('quick-enemy').placeholder = 'Add an enemy'; }
@@ -891,6 +1036,7 @@
     $('suspense').checked = state.suspense;
     changed();
     renderTeam();
+    initGame();
 
     $('posThreshold').addEventListener('change', e => { state.posThreshold = +e.target.value; changed(); });
     $('clearFilters').addEventListener('click', () => {
