@@ -993,12 +993,10 @@
     box.className = `wyr-heroes n${keys.length}`;
     box.innerHTML = keys.map(k => {
       const h = byKey[k], r = order.indexOf(k);
-      const top = ROLES.filter((_, i) => h.roles[i] >= 3).slice(0, 3).join(' · ');
       return `<button class="wyr-hero${r >= 0 ? ' ranked' : ''}" data-k="${k}" aria-label="${esc(h.name)}">
         <img src="${imgCrop(k)}" alt="" onerror="this.onerror=null;this.src='${imgWide(k)}'">
         ${r >= 0 ? `<span class="wyr-rank">${['1st', '2nd', '3rd'][r]}</span>` : ''}
         <span class="wyr-name">${esc(h.name)}</span>
-        <span class="wyr-roles">${top}</span>
       </button>`;
     }).join('');
   }

@@ -21,7 +21,7 @@
     <span class="labels"><span class="version">v1.3</span><span class="patch">Patch 7.42</span></span>
   </div>
   <div class="topbar-actions">
-    <span class="updated" id="updated" data-ts="2026-12-19T05:23:33Z"></span>
+    <span class="updated" id="updated" data-ts="2026-12-19T05:33:29Z"></span>
     <button class="btn ghost" id="installBtn" hidden>Install the App</button>
     <button class="btn ghost only-mobile" id="filtersToggle" aria-expanded="false">Filters <span id="filterBadge" class="badge" hidden></span></button>
   </div>
@@ -198,7 +198,8 @@
   <div id="syncSetup">
     <ol class="sync-steps">
       <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Dota%20Hero%20Picker%20sync" target="_blank" rel="noopener">Create a GitHub Token</a> with only the <b>gist</b> permission (it's already ticked). Pick an expiration, then press Generate token and copy it.</li>
-      <li>Paste it below and press Connect. Do the same on your other device with the same token.</li>
+      <li>Paste it below and press Connect.</li>
+      <li>On your other device, create a new token the same way and connect it. Both tokens reach the same sync data on your GitHub account.</li>
     </ol>
     <div class="dialog-tools">
       <input type="password" id="syncToken" placeholder="Paste your GitHub token" autocomplete="off" spellcheck="false">

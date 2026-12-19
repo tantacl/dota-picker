@@ -470,7 +470,6 @@ body.results-mode .wyr { display: none; }
 .wyr-hero.ranked { border-color: var(--good); }
 .wyr-rank { position: absolute; top: 6px; left: 6px; background: var(--good); color: #04201d; font-weight: 800; font-size: 13px; padding: 2px 9px; border-radius: 999px; }
 .wyr-name { font-weight: 700; font-size: 15px; margin-top: 6px; padding: 0 6px; }
-.wyr-roles { font-size: 11.5px; color: var(--muted); padding: 0 6px; }
 .wyr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .wyr-foot .muted { flex: 1; }
 .wyr-foot .btn { padding: 5px 10px; font-size: 13px; }
@@ -479,7 +478,6 @@ body.results-mode .wyr { display: none; }
   .wyr-heroes { gap: 6px; }
   .wyr-heroes.n2 { max-width: none; }
   .wyr-name { font-size: 13px; line-height: 1.2; }
-  .wyr-roles { font-size: 10.5px; }
 }
 
 /* Sync */
