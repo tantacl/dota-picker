@@ -1032,7 +1032,7 @@
     box.innerHTML = keys.map(k => {
       const h = byKey[k], r = k === last ? keys.length - 1 : order.indexOf(k);
       return `<button class="wyr-hero${r >= 0 ? ' ranked' : ''}${k === last ? ' last' : ''}" data-k="${k}" aria-label="${esc(h.name)}">
-        <img src="${imgCrop(k)}" alt="" onerror="this.onerror=null;this.src='${imgWide(k)}'">
+        <img src="${imgCrop(k)}" alt="" draggable="false" onerror="this.onerror=null;this.src='${imgWide(k)}'">
         ${r >= 0 ? `<span class="wyr-rank">${['1st', '2nd', '3rd'][r]}</span>` : ''}
         <span class="wyr-name">${esc(h.name)}</span>
       </button>`;
@@ -1071,16 +1071,36 @@
   function initGame() {
     if (state.game) game = state.game;
     renderGame();
-    $('wyrHeroes').addEventListener('click', e => {
+    const wyr = $('wyrHeroes');
+    let wTimer = 0, wLong = false, wTouch = false;
+    wyr.addEventListener('click', e => {
+      if (wLong) { wLong = false; return; }   // the long-press already ranked it
       const btn = e.target.closest('.wyr-hero');
       if (!btn || !gameRound || gameRound.done) return;
       rankHero(btn.dataset.k, e.ctrlKey || e.metaKey);
     });
-    // Long-press (phone) or right-click ranks a hero last, like Ctrl+click.
-    $('wyrHeroes').addEventListener('contextmenu', e => {
+    // Long-press on a phone ranks a hero last, like Ctrl+click. Timed here so Android's own menus never open.
+    wyr.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch') return;
       const btn = e.target.closest('.wyr-hero');
-      if (!btn || !gameRound || gameRound.done) return;
+      if (!btn) return;
+      wTouch = true; wLong = false;
+      clearTimeout(wTimer);
+      wTimer = setTimeout(() => {
+        if (!gameRound || gameRound.done) return;
+        wLong = true; navigator.vibrate?.(30);
+        rankHero(btn.dataset.k, true);
+      }, 500);
+    });
+    ['pointerup', 'pointercancel', 'pointermove'].forEach(t => wyr.addEventListener(t, e => {
+      if (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) { clearTimeout(wTimer); if (t !== 'pointermove') setTimeout(() => { wTouch = false; }, 50); }
+    }));
+    // Right-click ranks last on desktop; on a phone the menu is just blocked.
+    wyr.addEventListener('contextmenu', e => {
+      const btn = e.target.closest('.wyr-hero');
+      if (!btn) return;
       e.preventDefault();
+      if (wTouch || !gameRound || gameRound.done) return;
       rankHero(btn.dataset.k, true);
     });
     $('wyrTie').addEventListener('click', () => { if (gameRound && !gameRound.done) { // Ranked heroes stay above the unranked ones, a last-ranked hero stays below them; the unranked ones tie.
