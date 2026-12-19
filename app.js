@@ -98,6 +98,7 @@
       if (Number.isInteger(s.myPickCount)) state.myPickCount = clamp(s.myPickCount, 1, 5);
       // The Draft Helper (team, enemy) is not restored: it starts empty every time the app opens.
       const g = cleanGame(s.game); if (g) state.game = g;
+      if (s.lastRoll) state.lastRoll = s.lastRoll;
       if (Array.isArray(s.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[s.myPicks[i]] ? s.myPicks[i] : null));
     } catch { /* ignore bad storage */ }
   }
@@ -108,6 +109,7 @@
       recent: (Array.isArray(g.recent) ? g.recent : []).filter(k => byKey[k]), rounds: +g.rounds || 0 };
   }
   function save() {
+    if (history.length) state.lastRoll = packRoll(history[0]);
     try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* ignore */ }
     syncNoteChange();
   }
@@ -472,6 +474,39 @@
   const history = [];
   let entrySeq = 0;
   let current = null;   // the history entry shown on the results screen
+  // The latest roll, saved so it survives closing the app and syncs between devices.
+  // Its Your Pick / Not Picking marks are kept; the Draft Helper's teammates and enemies are not.
+  const packRoll = e => ({ time: e.time, ctx: e.ctx, notice: e.notice || '', chosen: e.draft.chosen, benched: e.draft.benched.slice(),
+    picks: e.picks.map(p => ({ k: p.hero.key, ok: !!p.ok, mine: !!p.mine, misses: p.misses || [] })) });
+  function unpackRoll(r) {
+    if (!r || !Array.isArray(r.picks)) return null;
+    const picks = r.picks.filter(p => p && byKey[p.k]).map(p => ({ hero: byKey[p.k], ok: !!p.ok, mine: !!p.mine,
+      misses: Array.isArray(p.misses) ? p.misses.map(String) : [] }));
+    if (!picks.length) return null;
+    const c = r.ctx || {};
+    const ctx = { roleMins: Array.isArray(c.roleMins) && c.roleMins.length === ROLES.length ? c.roleMins.map(v => clamp(+v || 0, 0, 5)) : ROLES.map(() => 0),
+      positions: Array.isArray(c.positions) ? c.positions.filter(i => POSITIONS[i]) : [], posThreshold: clamp(+c.posThreshold || 3, 1, 5) };
+    const n = picks.length;
+    return { id: ++entrySeq, time: +r.time || Date.now(), picks, ctx, notice: String(r.notice || ''),
+      draft: { team: [null, null, null, null], enemy: [null, null, null, null, null],
+        chosen: Number.isInteger(r.chosen) && r.chosen < n ? r.chosen : -1,
+        benched: Array.isArray(r.benched) ? r.benched.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [] } };
+  }
+  // Put a saved or synced latest roll at the top of Recent Rolls (or update it if it's the same roll).
+  function restoreRoll(r) {
+    const e = unpackRoll(r);
+    if (!e) return;
+    const top = history[0];
+    if (top && top.time === e.time) {
+      if (current === top) return;   // it's open on the results screen: leave it alone
+      e.draft.team = top.draft.team; e.draft.enemy = top.draft.enemy;
+      history[0] = e;
+    } else if (!top || e.time > top.time) {
+      history.unshift(e);
+      history.length = Math.min(history.length, MAX_HISTORY);
+    } else return;
+    if (!document.body.classList.contains('results-mode')) { renderHistory(); $('emptyState').hidden = true; }
+  }
 
   function setResultsGrid(np) {
     const results = $('results');
@@ -489,6 +524,7 @@
     const cards = [...document.querySelectorAll('#results .card')];
     d.chosen = cards.findIndex(c => c.classList.contains('chosen'));
     d.benched = cards.map((c, i) => (c.classList.contains('benched') ? i : -1)).filter(i => i >= 0);
+    if (current === history[0]) save();   // the latest roll survives closing the app and syncs
   }
 
   // Reopen a previous roll's results with its Draft Helper data.
@@ -1065,7 +1101,7 @@
   let sync = {};            // { token, gistId, updatedAt, syncedAt }
   let syncSnap = '';        // what was last saved or pulled, to spot local changes
   let syncTimer = 0, syncBusy = false, syncMsg = '', syncReady = false;
-  const syncSnapshot = () => JSON.stringify({ w: state.weights, g: state.game || null });
+  const syncSnapshot = () => JSON.stringify({ w: state.weights, g: state.game || null, p: state.myPicks, c: state.myPickCount, r: state.lastRoll || null });
   const syncSave = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch { /* ignore */ } };
   async function gh(path, opts = {}) {
     const res = await fetch(`https://api.github.com${path}`, { cache: 'no-store', ...opts,
@@ -1074,7 +1110,8 @@
     if (!res.ok) throw new Error(`GitHub error ${res.status}.`);
     return res.json();
   }
-  const syncPayload = () => JSON.stringify({ v: 1, updatedAt: sync.updatedAt || Date.now(), weights: state.weights, game: state.game || null });
+  const syncPayload = () => JSON.stringify({ v: 1, updatedAt: sync.updatedAt || Date.now(), weights: state.weights, game: state.game || null,
+    myPicks: state.myPicks, myPickCount: state.myPickCount, lastRoll: state.lastRoll || null });
 
   // Called by save(): a change to weights or learning gets pushed a few seconds later.
   function syncNoteChange() {
@@ -1103,6 +1140,9 @@
     state.weights = w;
     const g = cleanGame(data.game);
     if (g) { state.game = g; game = g; } else { delete state.game; game = { theta: Array(NFEAT).fill(0), h: {}, recent: [], rounds: 0 }; }
+    if (Array.isArray(data.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[data.myPicks[i]] ? data.myPicks[i] : null));
+    if (Number.isInteger(data.myPickCount)) state.myPickCount = clamp(data.myPickCount, 1, 5);
+    if (data.lastRoll) { restoreRoll(data.lastRoll); if (history.length) state.lastRoll = packRoll(history[0]); }
     sync.updatedAt = +data.updatedAt || Date.now();
     syncSnap = syncSnapshot();
     syncSave();
@@ -1190,6 +1230,7 @@
     changed();
     renderTeam();
     initGame();
+    restoreRoll(state.lastRoll);
     initSync();
 
     $('posThreshold').addEventListener('change', e => { state.posThreshold = +e.target.value; changed(); });
