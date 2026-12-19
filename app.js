@@ -631,6 +631,7 @@
   // ---------- Draft Helper ----------
   const TEAM_COLORS = ['#3375ff', '#66ffbf', '#bf00bf', '#f3f00b'];
   const MY_COLOR = '#6ca0ff';   // your own hero (Ctrl+click a result card)
+  const TOUCH = matchMedia('(pointer: coarse)').matches;   // phones: no T/E keys and narrow columns
   function slotHTML(k, i, color) {
     const h = k && byKey[k];
     return `<div class="myslot${h ? ' filled' : ''}" data-i="${i}"${color ? ` style="--tc:${color}"` : ''}>
@@ -648,21 +649,17 @@
   function renderEnemy() {
     $('enemySlots').innerHTML = state.enemy.map((k, i) => slotHTML(k, i, ENEMY_COLORS[i])).join('');
     const enemies = state.enemy.map(k => k && byKey[k]).filter(Boolean);
-    const strong = enemies.length >= 2
-      ? ROLES.filter((_, i) => enemies.reduce((s, e) => s + e.roles[i], 0) / enemies.length >= 3) : [];
-    $('enemyInfo').textContent = !enemies.length ? 'Add their heroes to highlight counterpicks among your results.'
-      : strong.length ? `Their lineup leans ${strong.join(', ')}.` : '';
-    renderEnemyDamage(enemies);
+    enemyDamage = enemies.length ? damageSplit(enemies) : null;
   }
 
-  // ---------- Enemy damage types ----------
+  // ---------- Damage types ----------
   const DMG = window.DAMAGE_PROFILE || {}, DEF = window.DAMAGE_DEFENSE || { magic: {}, physical: {} };
-  const DMG_LEAN = 55;   // % of their damage that makes a lineup lean magic or physical
+  const DMG_LEAN = 55;   // % of a team's damage that makes a lineup lean magic or physical
   let enemyDamage = null;   // { magic, physical, pure, lean } in %, or null with no enemies
-  // Expected split of the enemy team's damage. Carries and nukers deal more of a team's damage, so they count more.
-  function damageSplit(enemies) {
+  // Expected split of a team's damage. Carries and nukers deal more of a team's damage, so they count more.
+  function damageSplit(heroes) {
     let w = 0; const sum = [0, 0, 0];
-    for (const e of enemies) {
+    for (const e of heroes) {
       const p = DMG[e.key]; if (!p) continue;
       const wt = 1 + 0.25 * e.roles[0] + 0.15 * e.roles[2];
       p.forEach((v, i) => { sum[i] += v * wt; });
@@ -672,29 +669,30 @@
     const [magic, physical, pure] = sum.map(v => Math.round(v / w));
     return { magic, physical, pure, lean: magic >= DMG_LEAN ? 'magic' : physical >= DMG_LEAN ? 'physical' : null };
   }
-  function renderEnemyDamage(enemies) {
-    const box = $('enemyDamage');
-    enemyDamage = enemies.length ? damageSplit(enemies) : null;
-    if (!enemyDamage) { box.hidden = true; return; }
-    const d = enemyDamage;
-    const taken = new Set([...state.team, ...state.enemy].filter(Boolean));
-    const picks = d.lean ? Object.keys(DEF[d.lean]).filter(k => !taken.has(k) && byKey[k]).slice(0, 8) : [];
-    const tip = d.lean === 'magic' ? 'Mostly magic: spell immunity, magic resistance, dispels and Pipe of Insight help.'
-      : d.lean === 'physical' ? 'Mostly physical: armor, evasion, physical immunity and Ghost Scepter help.'
-      : 'Mixed damage: no single defense covers it.';
-    box.hidden = false;
-    box.innerHTML = `
-      <div class="dmg-row">
-        <b class="dmg-m">Magic ${d.magic}%</b>
-        <span class="dmg-bar" title="Expected share of their damage, weighted toward carries and nukers">
-          <i class="m" style="width:${d.magic}%"></i><i class="p" style="width:${d.physical}%"></i><i class="u" style="width:${d.pure}%"></i>
-        </span>
-        <b class="dmg-p">Physical ${d.physical}%</b>
-        ${d.pure ? `<span class="dmg-u">Pure ${d.pure}%</span>` : ''}
-      </div>
-      <div class="dmg-tip${d.lean ? ' lean' : ''}">${tip}</div>
-      ${picks.length ? `<div class="dmg-picks"><span>Strong into it:</span>${picks.map(k =>
-        `<img src="${imgIcon(k)}" alt="${esc(byKey[k].name)}" title="${esc(byKey[k].name)}: ${esc(DEF[d.lean][k])}">`).join('')}</div>` : ''}`;
+
+  // ---------- Team comparison ----------
+  // One side of a role row: the bar (one segment per hero, full width = average 5) and the average.
+  function roleSide(team, colors, i, mirror) {
+    const heroes = team.filter(Boolean);
+    if (!heroes.length) return { cls: '', html: `<span class="cbar${mirror ? ' mir' : ''}"></span><span class="cavg none">–</span>` };
+    const avg = heroes.reduce((s, h) => s + h.roles[i], 0) / heroes.length;
+    const cls = avg >= STRONG_AVG ? 'strong' : avg <= WEAK_AVG ? 'weak' : '';
+    const segs = team.map((h, j) => h && h.roles[i]
+      ? `<i style="width:${(h.roles[i] / (heroes.length * 5)) * 100}%;background:${colors[j]}" title="${esc(h.name)}: ${ROLES[i]} ${h.roles[i]}"></i>` : '').join('');
+    return { cls, avg, html: `<span class="cbar${mirror ? ' mir' : ''} ${cls}">${segs}</span><span class="cavg ${cls}">${avg.toFixed(1)}</span>` };
+  }
+  function damageSide(heroes) {
+    const d = heroes.length && damageSplit(heroes);
+    if (!d) return '<span class="cside empty"></span>';
+    return `<span class="cside"><span class="dmg-bar" title="Expected share of the team's damage, weighted toward carries and nukers">
+        <i class="m" style="width:${d.magic}%"></i><i class="p" style="width:${d.physical}%"></i><i class="u" style="width:${d.pure}%"></i></span>
+      <span class="clabel"><b class="dmg-m${d.lean === 'magic' ? ' lean' : ''}">Mag ${d.magic}%</b><b class="dmg-p${d.lean === 'physical' ? ' lean' : ''}">Phys ${d.physical}%</b>${d.pure ? `<b class="dmg-u">Pure ${d.pure}%</b>` : ''}</span></span>`;
+  }
+  function attackSide(heroes, want) {
+    if (!heroes.length) return '<span class="cside empty"></span>';
+    const melee = heroes.filter(h => h.attack === 'melee').length, ranged = heroes.length - melee;
+    return `<span class="cside"><span class="atk-bar"><i style="width:${(melee / heroes.length) * 100}%"></i></span>
+      <span class="clabel"><b class="atk-m">Melee ${melee}</b><b class="atk-r">Ranged ${ranged}</b>${want ? `<b class="atk-need">Consider a ranged hero</b>` : ''}</span></span>`;
   }
   function renderTeam() {
     captureDraft();
@@ -704,50 +702,37 @@
     $('teamSlots').innerHTML = state.team.map((k, i) => slotHTML(k, i, TEAM_COLORS[i])).join('') +
       `<div class="myslot yourhero${mine ? ' filled' : ''}" style="--tc:${MY_COLOR}">${mine
         ? `<span class="pickbtn"><img src="${imgIcon(mine.key)}" alt=""><span>${esc(mine.name)} <small>Your Pick</small></span></span><button class="clear" aria-label="Remove your pick" title="Remove">✕</button>`
-        : '<span class="pickbtn"><span class="ph">Ctrl+click a result card to add your hero</span></span>'}</div>`;
+        : `<span class="pickbtn"><span class="ph">${TOUCH ? 'Long-press a card for your pick' : 'Ctrl+click a card for your pick'}</span></span>`}</div>`;
     const team = [...state.team.map(k => k && byKey[k]), mine || null];
-    const colors = [...TEAM_COLORS, MY_COLOR];
-    const heroes = team.filter(Boolean);
-    const count = heroes.length;
-    const max = (state.team.length + (mine ? 1 : 0)) * 5;
+    const enemy = state.enemy.map(k => k && byKey[k]);
+    const heroes = team.filter(Boolean), foes = enemy.filter(Boolean);
     teamNeeds = { roles: [], attack: null };
-    if (!count) {
-      $('teamAttack').hidden = true;
-      $('teamRoles').innerHTML = '<p class="muted small">Add the heroes your teammates have picked so far to see the team\'s role totals.</p>';
+    // 3+ melee teammates suggests a ranged pick, only while you are still choosing.
+    if (!mine && heroes.filter(h => h.attack === 'melee').length >= 3) teamNeeds.attack = 'ranged';
+
+    if (!heroes.length && !foes.length) {
+      $('compare').innerHTML = '<p class="muted small">Add heroes to either team to compare their roles, damage types and attack ranges.</p>';
       markDraft();
       return;
     }
-    const totals = ROLES.map((_, i) => team.reduce((s, h) => s + (h ? h.roles[i] : 0), 0));
-    $('teamRoles').innerHTML = ROLES.map((r, i) => {
-      const t = totals[i];
-      const avg = t / count;
-      const cls = avg >= STRONG_AVG ? ' strong' : avg <= WEAK_AVG ? ' weak' : '';
-      if (cls === ' weak') teamNeeds.roles.push(i);
-      const segs = team.map((h, j) => h && h.roles[i]
-        ? `<i style="width:${(h.roles[i] / max) * 100}%;background:${colors[j]}" title="${esc(h.name)}: ${r} ${h.roles[i]}"></i>` : '').join('');
-      return `<div class="trow${cls}" title="${r}: ${cls ? (cls === ' strong' ? 'strong' : 'weak') + ', ' : ''}average ${avg.toFixed(1)} per hero, total ${t}/${max}">
-        <span class="tname">${r}</span>
-        <span class="tbar">${segs}</span>
-        <span class="ttotal">${t}<small>/${max}</small></span>
-        <span class="tavg">Avg ${avg.toFixed(1)}</span>
-      </div>`;
+    const colors = [...TEAM_COLORS, MY_COLOR];
+    const rows = ROLES.map((r, i) => {
+      const a = roleSide(team, colors, i, true), b = roleSide(enemy, ENEMY_COLORS, i, false);
+      if (heroes.length && a.cls === 'weak') teamNeeds.roles.push(i);
+      const tip = s => s.cls === 'strong' ? 'strong' : s.cls === 'weak' ? 'weak' : 'average';
+      return `<div class="crow" title="${r} — your team: ${a.avg != null ? `${tip(a)}, average ${a.avg.toFixed(1)}` : 'no heroes'}; enemy: ${b.avg != null ? `${tip(b)}, average ${b.avg.toFixed(1)}` : 'no heroes'}">
+        <span class="cside l ${a.cls}">${a.html}</span><span class="cname">${r}</span><span class="cside r ${b.cls}">${b.html}</span></div>`;
     }).join('');
-
-    // Melee vs ranged balance.
-    const melee = heroes.filter(h => h.attack === 'melee').length;
-    const ranged = count - melee;
-    // Only a hint while you are still choosing: 3+ melee teammates suggests a ranged pick.
-    const want = !mine && heroes.filter(h => h.attack === 'melee').length >= 3 ? 'ranged' : null;
-    const tip = want ? 'Consider a ranged hero' : '';
-    teamNeeds.attack = want;
-    const icons = type => heroes.filter(h => h.attack === type)
-      .map(h => `<img src="${imgIcon(h.key)}" alt="${esc(h.name)}" title="${esc(h.name)}">`).join('');
-    $('teamAttack').hidden = false;
-    $('teamAttack').innerHTML = `
-      <span class="atk-side"><b>Melee ${melee}</b>${icons('melee')}</span>
-      <span class="atk-bar"><i style="width:${(melee / count) * 100}%"></i></span>
-      <span class="atk-side"><b>Ranged ${ranged}</b>${icons('ranged')}</span>
-      ${tip ? `<span class="atk-tip${want ? ' need' : ''}">${tip}</span>` : ''}`;
+    const ed = enemyDamage;
+    const itemTip = !ed ? '' : ed.lean === 'magic' ? 'Their damage is mostly magic: spell immunity, magic resistance, dispels and Pipe of Insight help.'
+      : ed.lean === 'physical' ? 'Their damage is mostly physical: armor, evasion, physical immunity and Ghost Scepter help.'
+      : 'Their damage is mixed: no single defense covers it.';
+    $('compare').innerHTML = `
+      <div class="crow chead"><span class="cside l">Your Team <small>(${heroes.length})</small></span><span class="cname">Avg</span><span class="cside r">Enemy <small>(${foes.length})</small></span></div>
+      ${rows}
+      <div class="crow cmix"><span class="cside l">${damageSide(heroes)}</span><span class="cname">Damage</span><span class="cside r">${damageSide(foes)}</span></div>
+      <div class="crow cmix"><span class="cside l">${attackSide(heroes, teamNeeds.attack)}</span><span class="cname">Attack</span><span class="cside r">${attackSide(foes, false)}</span></div>
+      ${itemTip ? `<div class="items-tip${ed.lean ? ' lean' : ''}">${itemTip}</div>` : ''}`;
     markDraft();
   }
 
@@ -899,6 +884,7 @@
 
   function init() {
     load();
+    if (TOUCH) { $('quick-team').placeholder = 'Add a teammate'; $('quick-enemy').placeholder = 'Add an enemy'; }
     showUpdated();
     renderRoleFilters();
     renderPosFilters();

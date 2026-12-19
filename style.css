@@ -323,32 +323,11 @@ body.results-mode .draft { display: block; }
 .draft-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .draft-head .hint { flex: 1; }
 .draft-head .btn { padding: 5px 10px; font-size: 13px; }
-.team-slots { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.team-slots .myslot { border-left: 4px solid var(--tc); }
-.team-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; margin-top: 14px; }
-.trow { display: grid; grid-template-columns: 78px 1fr 44px 72px; align-items: center; gap: 10px; padding: 4px 8px; border-radius: 6px; font-size: 14px; }
-.trow.strong { background: var(--good-bg); color: var(--good); }
-.trow.weak { background: var(--orange-bg); color: var(--orange); }
-.tbar { display: flex; height: 12px; background: #232a35; border-radius: 3px; overflow: hidden; }
-.tbar i { display: block; height: 100%; border-right: 1px solid rgba(0,0,0,.35); }
-.ttotal { text-align: right; font-size: 12px; color: var(--muted); }
-.ttotal small { font-weight: 400; }
-.tavg { font-size: 16px; font-weight: 800; color: #fff; text-align: right; font-variant-numeric: tabular-nums; }
-.trow.strong .tavg { color: var(--good); }
-.trow.weak .tavg { color: var(--orange); }
 /* Melee vs ranged */
-.team-attack { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 6px 8px; font-size: 14px; }
-.atk-side { display: flex; align-items: center; gap: 4px; }
-.atk-side b { margin-right: 4px; }
-.atk-side img { width: 22px; height: 22px; border-radius: 4px; }
 .atk-bar { flex: 0 1 160px; height: 10px; border-radius: 3px; background: #6ca0ff; overflow: hidden; }
 .atk-bar i { display: block; height: 100%; background: #e5533d; }
-.atk-tip { color: var(--muted); }
-.atk-tip.need { color: var(--good); font-weight: 700; background: var(--good-bg); padding: 2px 10px; border-radius: 999px; }
 
 @media (max-width: 860px) {
-  .team-slots { grid-template-columns: 1fr 1fr; }
-  .team-roles { grid-template-columns: 1fr; }
   .legend { margin-left: 0; }
 }
 
@@ -368,14 +347,8 @@ body.results-mode .draft { display: block; }
   .pips b { width: 7px; height: 7px; }
   .picktag, .addtag, .offtag { font-size: 10px; padding: 2px 7px; }
 }
-.atk-side:first-child b { color: #ff7b66; }
-.atk-side:nth-child(3) b { color: #8db6ff; }
 
 /* Enemy team */
-.enemy-head { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
-.enemy-slots { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.enemy-slots .myslot { border-left: 4px solid var(--tc); }
-@media (max-width: 860px) { .enemy-slots { grid-template-columns: 1fr 1fr; } }
 /* Strong counterpick */
 .card.counter { border-width: 4px !important; border-style: solid !important; border-color: var(--good) !important; box-shadow: 0 0 22px rgba(63,224,208,.35); }
 .counter-note { position: absolute; top: 0; left: 0; right: 0; z-index: 3; background: rgba(63,224,208,.94); color: #04201d; font-size: clamp(11px, 3.6cqi, 14px); line-height: 1.3; padding: 6px 10px; }
@@ -387,19 +360,12 @@ body.results-mode .draft { display: block; }
 .yourhero:not(.filled) .ph { font-size: 12px; }
 .card.chosen.counter { border-color: #6ca0ff !important; }
 
-/* Enemy damage types */
-.enemy-damage { margin-top: 12px; padding: 6px 8px; font-size: 14px; display: grid; gap: 6px; }
-.dmg-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* Damage types */
 .dmg-bar { flex: 0 1 220px; height: 10px; border-radius: 3px; overflow: hidden; display: flex; background: var(--line); }
 .dmg-bar i { display: block; height: 100%; }
 .dmg-bar .m, .dmg-m { color: #b58cff; } .dmg-bar .m { background: #9b6cff; }
 .dmg-bar .p { background: #e5533d; } .dmg-p { color: #ff7b66; }
 .dmg-bar .u { background: #e8e4d8; } .dmg-u { color: var(--muted); }
-.dmg-tip { color: var(--muted); }
-.dmg-tip.lean { color: var(--good); font-weight: 700; }
-.dmg-picks { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--muted); }
-.dmg-picks span { margin-right: 4px; }
-.dmg-picks img { width: 26px; height: 26px; border-radius: 4px; }
 
 /* Recent Rolls */
 .hist-list { display: grid; gap: 6px; }
@@ -431,3 +397,59 @@ body.results-mode .draft { display: block; }
 .quick-sug button img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 .quick-sug button.sel { border-color: var(--good); background: var(--good-bg); font-weight: 700; }
 .quick-msg { font-size: 13px; color: var(--muted); padding: 3px 2px; }
+
+/* Draft Helper: your team (left) vs. the enemy (right) */
+.draft-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.dcol { min-width: 0; }
+.dcol.theirs { border-left: 1px solid var(--line); padding-left: 16px; }
+.dcol-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.dcol-head h3 { margin: 0; font-size: 16px; flex: 1; }
+.dcol.mine h3 { color: #8db6ff; } .dcol.theirs h3 { color: #ff8fb8; }
+.dcol-head .btn { padding: 4px 9px; font-size: 12px; }
+.draft .team-slots, .draft .enemy-slots { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.draft .myslot { min-height: 38px; padding: 3px 6px; border-left: 4px solid var(--tc); }
+.draft .myslot .pickbtn { gap: 6px; font-size: 13.5px; line-height: 1.2; min-width: 0; }
+.draft .myslot .pickbtn > span { min-width: 0; overflow-wrap: anywhere; }
+.draft .myslot .pickbtn img { width: 28px; height: 28px; }
+.draft .myslot .pickbtn .ph { font-size: 12.5px; }
+
+.compare { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 3px; }
+.crow { display: grid; grid-template-columns: 1fr 74px 1fr; align-items: center; gap: 8px; font-size: 14px; }
+.crow > .cside { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 6px; border-radius: 6px; }
+.crow > .cside.strong { background: var(--good-bg); }
+.crow > .cside.weak { background: var(--orange-bg); }
+.cname { text-align: center; font-weight: 700; font-size: 13px; color: var(--muted); }
+.cbar { flex: 1; display: flex; height: 12px; background: #232a35; border-radius: 3px; overflow: hidden; }
+.cbar.mir { flex-direction: row-reverse; }
+.cbar i { display: block; height: 100%; border-right: 1px solid rgba(0,0,0,.35); }
+.cavg { width: 30px; flex: none; font-size: 16px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.cside.l .cavg { text-align: right; }
+.cside.r .cavg { order: -1; }
+.cavg.strong { color: var(--good); } .cavg.weak { color: var(--orange); } .cavg.none { color: var(--muted); font-weight: 400; }
+.chead { font-size: 13px; font-weight: 700; margin-bottom: 2px; }
+.chead .cside.l { justify-content: flex-end; color: #8db6ff; } .chead .cside.r { color: #ff8fb8; }
+.chead small { color: var(--muted); font-weight: 400; }
+.cmix { margin-top: 6px; }
+.cmix > .cside { padding: 0 6px; }
+.cmix .cside .cside { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 3px; padding: 0; }
+.cmix .dmg-bar, .cmix .atk-bar { flex: none; width: 100%; }
+.clabel { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; }
+.cside.l .clabel { justify-content: flex-end; }
+.dmg-m.lean, .dmg-p.lean { text-decoration: underline; text-underline-offset: 3px; }
+.atk-m { color: #ff7b66; } .atk-r { color: #8db6ff; }
+.atk-need { color: var(--good); background: var(--good-bg); padding: 0 8px; border-radius: 999px; }
+.items-tip { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--panel-2); color: var(--muted); font-size: 13.5px; text-align: center; }
+.items-tip.lean { color: var(--good); font-weight: 700; }
+@media (max-width: 600px) {
+  .draft { padding: 10px; }
+  .draft-cols { gap: 8px; }
+  .dcol.theirs { padding-left: 8px; }
+  .dcol-head { flex-wrap: wrap; gap: 4px; }
+  .draft .team-slots, .draft .enemy-slots { grid-template-columns: 1fr; }
+  .crow { grid-template-columns: 1fr 58px 1fr; gap: 4px; font-size: 13px; }
+  .cname { font-size: 11.5px; }
+  .crow > .cside { gap: 5px; padding: 3px 4px; }
+  .cavg { width: 26px; font-size: 14px; }
+  .clabel { font-size: 11px; gap: 0 6px; }
+  .quick-input { font-size: 14px; padding: 8px 10px; }
+}
