@@ -1160,10 +1160,18 @@
     if (!res.ok) throw new Error(`GitHub error ${res.status}.`);
     return res.json();
   }
-  const syncPayload = () => JSON.stringify({ v: 1, updatedAt: sync.updatedAt || Date.now(), weights: state.weights, game: state.game || null,
-    myPicks: state.myPicks, myPickCount: state.myPickCount, lastRoll: state.lastRoll || null });
+  // The shared copy as of this device's last sync, so a later sync can tell which side changed what.
+  // { remote: the gist file's text then, local: this device's data then }
+  const SYNC_BASE = 'dotaPicker.syncBase';
+  let syncBase = null, syncAgain = false, syncCheckedAt = 0;
+  const baseSave = () => { try { syncBase ? localStorage.setItem(SYNC_BASE, JSON.stringify(syncBase)) : localStorage.removeItem(SYNC_BASE); } catch { /* ignore */ } };
+  const syncFields = () => ({ weights: state.weights, game: state.game || null, myPicks: state.myPicks, myPickCount: state.myPickCount, lastRoll: state.lastRoll || null });
+  // Same data, same text, whatever order its keys were added in.
+  const canon = x => JSON.stringify(x === undefined ? null : x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v));
+  const sameData = (a, b) => canon(a) === canon(b);
 
-  // Called by save(): a change to weights or learning gets pushed a few seconds later.
+  // Called by save(): a change gets synced a few seconds later.
   function syncNoteChange() {
     if (!syncReady) return;   // loading the app is not a change
     const snap = syncSnapshot();
@@ -1171,16 +1179,41 @@
     syncSnap = snap;
     sync.updatedAt = Date.now();
     syncSave();
-    if (sync.token && sync.gistId) { clearTimeout(syncTimer); syncTimer = setTimeout(syncPush, 3000); }
+    if (sync.token && sync.gistId) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncRun(), 3000); }
   }
-  async function syncPush(keepalive) {
-    if (!sync.token || !sync.gistId) return;
-    clearTimeout(syncTimer);
-    try {
-      await gh(`/gists/${sync.gistId}`, { method: 'PATCH', keepalive: !!keepalive, body: JSON.stringify({ files: { [SYNC_FILE]: { content: syncPayload() } } }) });
-      sync.syncedAt = Date.now(); syncSave(); syncMsg = '';
-    } catch (err) { syncMsg = err.message; }
-    renderSync();
+  // Both devices changed something since they last synced: keep the changes from both.
+  // B: the shared copy both started from, L: this device, R: the other device.
+  function syncMerge(B, L, R) {
+    const W = d => (d && d.weights) || {};
+    const weights = {};
+    for (const k of new Set([...Object.keys(W(B)), ...Object.keys(W(L)), ...Object.keys(W(R))])) {
+      const from = W(L)[k] !== W(B)[k] ? W(L) : W(R);   // this device's change, else the other's
+      if (k in from) weights[k] = from[k];
+    }
+    const gB = cleanGame(B.game), gL = cleanGame(L.game), gR = cleanGame(R.game);
+    let g;
+    if (!gL || !gR) g = gL || gR;
+    else if (!gB) g = gL.rounds >= gR.rounds ? gL : gR;
+    else if (sameData(gL, gB)) g = gR;
+    else if (sameData(gR, gB)) g = gL;
+    else {
+      // Both learned: add up what each side learned since the shared copy.
+      const add = (l, r, b) => l + r - b;
+      g = { theta: gB.theta.map((b, f) => add(gL.theta[f], gR.theta[f], b)), h: {}, rounds: add(gL.rounds, gR.rounds, gB.rounds),
+        recent: [...new Set([...gL.recent, ...gR.recent])].slice(0, G_RECENT) };
+      for (const k of new Set([...Object.keys(gL.h), ...Object.keys(gR.h)])) {
+        const l = gL.h[k], r = gR.h[k], b = gB.h[k];
+        if (!l || !r) g.h[k] = l || r;
+        else if (!b) g.h[k] = l.n >= r.n ? l : r;
+        else if (sameData(l, b)) g.h[k] = r;
+        else if (sameData(r, b)) g.h[k] = l;
+        else g.h[k] = { ...l, b: add(l.b, r.b, b.b), n: add(l.n, r.n, b.n), w: k in weights ? weights[k] : 1 };
+      }
+    }
+    const picks = sameData([L.myPicks, L.myPickCount], [B.myPicks, B.myPickCount]) ? R : L;
+    const tL = (L.lastRoll && L.lastRoll.time) || 0, tR = (R.lastRoll && R.lastRoll.time) || 0;
+    const lastRoll = tL > tR ? L.lastRoll : tR > tL ? R.lastRoll : sameData(L.lastRoll, B.lastRoll) ? R.lastRoll : L.lastRoll;
+    return { weights, game: g, myPicks: picks.myPicks, myPickCount: picks.myPickCount, lastRoll };
   }
   function applyRemote(data) {
     const w = {};
@@ -1189,48 +1222,80 @@
     }
     state.weights = w;
     const g = cleanGame(data.game);
-    state.gameUndo = [];   // undo steps belong to the learning that was just replaced
-    if (g) { state.game = g; game = g; } else { delete state.game; game = { theta: Array(NFEAT).fill(0), h: {}, recent: [], rounds: 0 }; }
+    if (!sameData(g, cleanGame(state.game))) {
+      // The learning changed: its undo steps and the heroes on screen belong to the old one.
+      state.gameUndo = [];
+      if (g) { state.game = g; game = g; } else { delete state.game; game = { theta: Array(NFEAT).fill(0), h: {}, recent: [], rounds: 0 }; }
+      gameRound = null;
+    }
     if (Array.isArray(data.myPicks)) state.myPicks = [0, 1, 2, 3, 4].map(i => (byKey[data.myPicks[i]] ? data.myPicks[i] : null));
     if (Number.isInteger(data.myPickCount)) state.myPickCount = clamp(data.myPickCount, 1, 5);
     if (data.lastRoll) { restoreRoll(data.lastRoll); if (history.length) state.lastRoll = packRoll(history[0]); }
     sync.updatedAt = +data.updatedAt || Date.now();
     syncSnap = syncSnapshot();
     syncSave();
-    gameRound = null;
     changed();
     renderGame();
   }
-  // Pull and reconcile. firstConnect: keep whichever side has more mini-game choices; otherwise the newest wins.
-  async function syncPull(firstConnect) {
-    if (!sync.token || syncBusy) return;
-    syncBusy = true; renderSync();
+  // Read the shared copy first, then bring in the other device's changes and upload this device's.
+  // firstConnect: keep whichever side has more mini-game choices.
+  async function syncRun(firstConnect, keepalive) {
+    if (!sync.token) return;
+    if (syncBusy) { syncAgain = true; return; }
+    clearTimeout(syncTimer); syncTimer = 0;
+    syncBusy = true; syncCheckedAt = Date.now(); renderSync();
+    const upload = async (fields, how) => {
+      const body = JSON.stringify({ v: 1, updatedAt: Date.now(), ...fields });
+      const local = canon(fields);   // taken now: a change made during the upload still counts as unsynced
+      if (how === 'create') {
+        const made = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: SYNC_DESC, public: false, files: { [SYNC_FILE]: { content: body } } }) });
+        sync.gistId = made.id;
+      } else await gh(`/gists/${sync.gistId}`, { method: 'PATCH', keepalive: !!keepalive, body: JSON.stringify({ files: { [SYNC_FILE]: { content: body } } }) });
+      syncBase = { remote: body, local };
+    };
     try {
       if (!sync.gistId) {
         const list = await gh('/gists?per_page=100');
         sync.gistId = list.find(g => g.files && g.files[SYNC_FILE])?.id || '';
-        if (!sync.gistId) {
-          sync.updatedAt = sync.updatedAt || Date.now();
-          const made = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: SYNC_DESC, public: false, files: { [SYNC_FILE]: { content: syncPayload() } } }) });
-          sync.gistId = made.id; sync.syncedAt = Date.now(); syncSave(); syncMsg = '';
-          return;
-        }
         syncSave();
       }
-      const gist = await gh(`/gists/${sync.gistId}`);
-      const file = gist.files && gist.files[SYNC_FILE];
-      let remote = null;
-      try { remote = file && JSON.parse(file.content); } catch { /* bad file: overwrite it */ }
-      const localRounds = (state.game && state.game.rounds) || 0, remoteRounds = (remote && remote.game && remote.game.rounds) || 0;
-      const useRemote = remote && (firstConnect ? remoteRounds >= localRounds : (+remote.updatedAt || 0) > (sync.updatedAt || 0));
-      if (useRemote) { applyRemote(remote); sync.syncedAt = Date.now(); syncSave(); syncMsg = ''; }
-      else if (!remote || (sync.updatedAt || 0) !== (+remote.updatedAt || 0)) { syncBusy = false; await syncPush(); }
-      else { sync.syncedAt = Date.now(); syncSave(); syncMsg = ''; }
+      if (!sync.gistId) await upload(syncFields(), 'create');
+      else {
+        const gist = await gh(`/gists/${sync.gistId}`);
+        const text = (gist.files && gist.files[SYNC_FILE] && gist.files[SYNC_FILE].content) || '';
+        let remote = null;
+        try { remote = JSON.parse(text); } catch { /* missing or bad file: overwrite it */ }
+        const rounds = d => (d && d.game && +d.game.rounds) || 0;
+        let send = null;
+        if (!remote || typeof remote !== 'object') send = syncFields();
+        else if (firstConnect || !syncBase) {
+          // No shared copy to compare with yet: keep the side with more choices, or (after an update) the newest.
+          const useRemote = firstConnect ? rounds(remote) >= rounds(syncFields()) : (+remote.updatedAt || 0) > (sync.updatedAt || 0);
+          if (useRemote) applyRemote(remote); else send = syncFields();
+        } else {
+          const remoteChanged = text !== syncBase.remote, localChanged = canon(syncFields()) !== syncBase.local;
+          if (remoteChanged && localChanged) {
+            let base = null;
+            try { base = JSON.parse(syncBase.remote); } catch { /* ignore */ }
+            applyRemote(syncMerge(base || {}, syncFields(), remote));
+            send = syncFields();
+          } else if (remoteChanged) applyRemote(remote);
+          else if (localChanged) send = syncFields();
+        }
+        if (send) await upload(send);
+        else syncBase = { remote: text, local: canon(syncFields()) };
+      }
+      sync.syncedAt = Date.now(); syncSave(); baseSave(); syncMsg = '';
     } catch (err) {
       syncMsg = err.message;
-      if (/404/.test(err.message)) { sync.gistId = ''; syncSave(); }   // gist deleted: a new one is made next time
-    } finally { syncBusy = false; renderSync(); }
+      if (/404/.test(err.message)) { sync.gistId = ''; syncBase = null; syncSave(); baseSave(); }   // gist deleted: a new one is made next time
+    } finally {
+      syncBusy = false; renderSync();
+      if (syncAgain) { syncAgain = false; syncRun(); }
+    }
   }
+  // Coming back to the app (focus or unhiding) checks for the other device's changes, at most every 10 seconds.
+  function syncCheck() { if (sync.token && Date.now() - syncCheckedAt > 10000) syncRun(); }
   function syncAgo(t) {
     const s = Math.round((Date.now() - t) / 1000);
     return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(t).toLocaleDateString();
@@ -1246,6 +1311,8 @@
   }
   function initSync() {
     try { sync = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}') || {}; } catch { sync = {}; }
+    try { syncBase = JSON.parse(localStorage.getItem(SYNC_BASE) || 'null'); } catch { syncBase = null; }
+    if (!syncBase || typeof syncBase.remote !== 'string' || typeof syncBase.local !== 'string') syncBase = null;
     syncSnap = syncSnapshot();
     syncReady = true;
     renderSync();
@@ -1258,17 +1325,19 @@
       sync = { token: t, gistId: '', updatedAt: sync.updatedAt || 0 };
       $('syncToken').value = '';
       syncMsg = '';
-      await syncPull(true);
+      syncBase = null;
+      await syncRun(true);
       if (syncMsg) { sync.token = ''; syncSave(); renderSync(); $('syncSetup').hidden = false; $('syncOn').hidden = true; }
     });
-    $('syncNow').addEventListener('click', () => syncPull(false));
-    $('syncOff').addEventListener('click', () => { sync = { updatedAt: sync.updatedAt }; syncSave(); syncMsg = ''; renderSync(); });
+    $('syncNow').addEventListener('click', () => syncRun());
+    $('syncOff').addEventListener('click', () => { sync = { updatedAt: sync.updatedAt }; syncBase = null; syncSave(); baseSave(); syncMsg = ''; renderSync(); });
     document.addEventListener('visibilitychange', () => {
       if (!sync.token) return;
-      if (document.visibilityState === 'visible') syncPull(false);
-      else if (syncTimer) syncPush(true);   // send pending changes before the app is closed
+      if (document.visibilityState === 'visible') syncCheck();
+      else if (syncTimer) syncRun(false, true);   // send pending changes before the app is closed
     });
-    if (sync.token) syncPull(false);
+    window.addEventListener('focus', syncCheck);   // a desktop window that was open but in the background
+    if (sync.token) syncRun();
   }
 
   function init() {
