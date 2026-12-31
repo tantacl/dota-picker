@@ -1068,7 +1068,7 @@
     const { keys, order, last } = gameRound;
     const tap = TOUCH ? 'Tap' : 'Click';
     $('wyrHint').textContent = (keys.length === 3 ? `${tap} them from favorite to least favorite.` : `${tap} the one you would rather play.`)
-      + (TOUCH ? ' Long-press for last.' : ' Ctrl+click for last.');
+      + (TOUCH ? ' Long-press for last.' : ' Right-click or Ctrl+click for last.');
     box.className = `wyr-heroes n${keys.length}`;
     box.innerHTML = keys.map(k => {
       const h = byKey[k], r = k === last ? keys.length - 1 : order.indexOf(k);
