@@ -304,7 +304,7 @@
     }).join('');
     return `
       <div class="portrait">
-        <img class="hero-img" src="${imgCrop(h.key)}" alt="${esc(h.name)}" onerror="this.onerror=null;this.src='${imgWide(h.key)}'">
+        <img class="hero-img" src="${imgCrop(h.key)}" alt="${esc(h.name)}" draggable="false" onerror="this.onerror=null;this.src='${imgWide(h.key)}'">
         <span class="picktag">Your Pick</span><span class="benchtag">Not Picking</span>
         ${pick.mine ? '<span class="addtag">QUEST</span>' : pick.ok ? '' : '<span class="offtag">Doesn\'t match filters</span>'}
         <div class="nameplate">
@@ -369,7 +369,15 @@
     const spin = state.suspense && res.picks.length > 0;
 
     rolling = spin;
-    // A new history entry. Roll Again keeps the current teammates and enemies; a roll from the menu starts empty.
+    // Roll Again keeps the teammates and enemies while the draft is still being filled in.
+    // After a finished Game (every slot filled), the new roll starts with an empty Draft Helper.
+    if (state.team.every(Boolean) && state.enemy.every(Boolean)) {
+      captureDraft();
+      state.team = [null, null, null, null];
+      state.enemy = [null, null, null, null, null];
+      save();
+    }
+    // A new history entry. A roll from the menu starts empty.
     const entry = { id: ++entrySeq, time: Date.now(), picks: all, ctx, notice: '',
       draft: { team: state.team.slice(), enemy: state.enemy.slice(), chosen: -1, benched: [] } };
     history.unshift(entry);
@@ -580,8 +588,11 @@
     }).join('');
   }
 
+  // The sticky results bar sits right under the header, whatever height the header has.
+  const setTopbarH = () => document.documentElement.style.setProperty('--topbar-h', document.querySelector('.topbar').offsetHeight + 'px');
   function setMode(resultsMode) {
     document.body.classList.toggle('results-mode', resultsMode);
+    setTopbarH();
     if (resultsMode) {
       $('prevRoll').hidden = true;
       $('history').hidden = true;
@@ -678,8 +689,9 @@
     $('mySlots').innerHTML = state.myPicks.slice(0, state.myPickCount).map((k, i) => slotHTML(k, i)).join('');
   }
   // ---------- Draft Helper ----------
-  const TEAM_COLORS = ['#3375ff', '#66ffbf', '#bf00bf', '#f3f00b'];
-  const MY_COLOR = '#6ca0ff';   // your own hero (Ctrl+click a result card)
+  // Dota's Radiant player colors. You are the blue player (Your Pick), so teammates take the other four.
+  const TEAM_COLORS = ['#66ffbf', '#bf00bf', '#f3f00b', '#ff6b00'];
+  const MY_COLOR = '#6ca0ff';   // your own hero (click a result card)
   const TOUCH = matchMedia('(pointer: coarse)').matches;   // phones: no T/E keys and narrow columns
   function slotHTML(k, i, color) {
     const h = k && byKey[k];
@@ -751,7 +763,7 @@
     $('teamSlots').innerHTML = state.team.map((k, i) => slotHTML(k, i, TEAM_COLORS[i])).join('') +
       `<div class="myslot yourhero${mine ? ' filled' : ''}" style="--tc:${MY_COLOR}">${mine
         ? `<span class="pickbtn"><img src="${imgIcon(mine.key)}" alt=""><span>${esc(mine.name)} <small>Your Pick</small></span></span><button class="clear" aria-label="Remove your pick" title="Remove">✕</button>`
-        : `<span class="pickbtn"><span class="ph">${TOUCH ? 'Long-press a card for your pick' : 'Ctrl+click a card for your pick'}</span></span>`}</div>`;
+        : `<span class="pickbtn"><span class="ph">${TOUCH ? 'Tap a card for your pick' : 'Click a card for your pick'}</span></span>`}</div>`;
     const team = [...state.team.map(k => k && byKey[k]), mine || null];
     const enemy = state.enemy.map(k => k && byKey[k]);
     const heroes = team.filter(Boolean), foes = enemy.filter(Boolean);
@@ -874,12 +886,14 @@
     const q = $('weightSearch').value;
     const onlyMatching = $('weightOnlyMatching').checked;
     const onlyChanged = $('weightOnlyChanged').checked;
+    const byWeight = $('weightSort').checked;
     const { eligible } = pools();
     const eligibleSet = new Set(eligible);
     const total = eligible.reduce((s, h) => s + weightOf(h), 0);
     const shown = searchHeroes(q).filter(h =>
       (!onlyMatching || evaluate(h).ok) &&
       (!onlyChanged || weightOf(h) !== 1));
+    if (byWeight) shown.sort((a, b) => weightOf(b) - weightOf(a) || a.name.localeCompare(b.name));   // highest first
     const list = $('weightList');
     const scroll = list.scrollTop;
     list.innerHTML = shown.map(h => {
@@ -929,6 +943,7 @@
     if (isNaN(d)) return;
     el.textContent = 'Last Updated ' + d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
     el.title = d.toString();
+    $('updatedFoot').textContent = el.textContent;   // shown in the footer on a phone instead
   }
 
   // ---------- Who Would You Rather Play? ----------
@@ -1051,7 +1066,8 @@
     $('wyrCount').textContent = game.rounds ? `${game.rounds} choice${game.rounds === 1 ? '' : 's'} made` : '';
     if (!gameRound) { box.innerHTML = '<p class="muted small">At least 2 heroes need a weight above 0.</p>'; return; }
     const { keys, order, last } = gameRound;
-    $('wyrHint').textContent = (keys.length === 3 ? 'Tap them from favorite to least favorite.' : 'Tap the one you would rather play.')
+    const tap = TOUCH ? 'Tap' : 'Click';
+    $('wyrHint').textContent = (keys.length === 3 ? `${tap} them from favorite to least favorite.` : `${tap} the one you would rather play.`)
       + (TOUCH ? ' Long-press for last.' : ' Ctrl+click for last.');
     box.className = `wyr-heroes n${keys.length}`;
     box.innerHTML = keys.map(k => {
@@ -1304,6 +1320,7 @@
     const on = !!sync.token;
     $('syncOpen').textContent = on ? (syncMsg ? 'Sync: Problem' : 'Sync: On') : 'Sync Across Devices';
     $('syncOpen').classList.toggle('warn', !!syncMsg);
+    $('filtersToggle').classList.toggle('warn', !!syncMsg);   // on a phone the Sync button is inside Filters
     $('syncSetup').hidden = on;
     $('syncOn').hidden = !on;
     $('syncStatus').textContent = syncMsg || (syncBusy ? 'Syncing…' : sync.syncedAt ? `Last synced ${syncAgo(sync.syncedAt)}.` : 'Not synced yet.');
@@ -1342,7 +1359,10 @@
 
   function init() {
     load();
-    if (TOUCH) { $('quick-team').placeholder = 'Add a teammate'; $('quick-enemy').placeholder = 'Add an enemy'; }
+    document.body.classList.toggle('touch', TOUCH);
+    if (TOUCH) { $('quick-team').placeholder = 'Add a teammate'; $('quick-enemy').placeholder = 'Add an enemy'; $('quick-picks').placeholder = 'Add a hero'; }
+    $('resultsHint').textContent = TOUCH ? 'Tap a hero to make it your pick. Long-press marks it Not Picking.'
+      : 'Click a hero to make it your pick. Ctrl+click marks it Not Picking.';
     showUpdated();
     renderRoleFilters();
     renderPosFilters();
@@ -1377,7 +1397,7 @@
     window.addEventListener('resize', () => {
       if (fitQueued) return;
       fitQueued = true;
-      requestAnimationFrame(() => { fitQueued = false; fitResults(); placeTags(); });
+      requestAnimationFrame(() => { fitQueued = false; setTopbarH(); fitResults(); placeTags(); });
     });
     let shufTimer = 0;
     $('shuffleBtn').addEventListener('click', () => {
@@ -1438,7 +1458,7 @@
       if (e.target.closest('.clear')) { state.team[i] = null; save(); renderTeam(); return; }
       openChooser('team', i);
     });
-    // Result cards: click = not picking this hero (toggle); Ctrl+click (or long-press) = your pick for the game.
+    // Result cards: click = your pick for the game (toggle); Ctrl+click, right-click or long-press = not picking this hero.
     function toggleCard(card, choose) {
       if (rolling || !card || card.classList.contains('spinning')) return;
       if (choose) {
@@ -1453,20 +1473,29 @@
       renderTeam();
     }
     $('results').addEventListener('click', e => {
-      if (longPressed) { longPressed = false; return; }
-      toggleCard(e.target.closest('.card'), e.ctrlKey || e.metaKey);
+      if (longPressed) { longPressed = false; return; }   // the long-press already marked it
+      toggleCard(e.target.closest('.card'), !(e.ctrlKey || e.metaKey));
     });
-    let pressTimer = 0, longPressed = false;
+    // Long-press on a phone marks a card Not Picking. Timed here so Android's own menus never open.
+    let pressTimer = 0, longPressed = false, pressTouch = false;
     $('results').addEventListener('pointerdown', e => {
       if (e.pointerType !== 'touch') return;
-      longPressed = false;
       const card = e.target.closest('.card');
-      pressTimer = setTimeout(() => { longPressed = true; toggleCard(card, true); navigator.vibrate?.(30); }, 550);
+      if (!card) return;
+      pressTouch = true; longPressed = false;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => { longPressed = true; navigator.vibrate?.(30); toggleCard(card, false); }, 500);
     });
     ['pointerup', 'pointercancel', 'pointermove'].forEach(t => $('results').addEventListener(t, e => {
-      if (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(pressTimer);
+      if (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) { clearTimeout(pressTimer); if (t !== 'pointermove') setTimeout(() => { pressTouch = false; }, 50); }
     }));
-    $('results').addEventListener('contextmenu', e => { if (longPressed) e.preventDefault(); });
+    // Right-click marks Not Picking on desktop; on a phone the menu is just blocked.
+    $('results').addEventListener('contextmenu', e => {
+      const card = e.target.closest('.card');
+      if (!card) return;
+      e.preventDefault();
+      if (!pressTouch) toggleCard(card, false);
+    });
     $('teamSlots').addEventListener('click', e => {
       if (e.target.closest('.yourhero .clear')) {
         document.querySelectorAll('#results .card.chosen').forEach(c => c.classList.remove('chosen'));
@@ -1482,12 +1511,15 @@
       openChooser('enemy', i);
     });
     // Quick add: type heroes one after another (or comma-separated) and press Enter after each.
+    // The same box adds to Your Picks (only its open slots, repeats of the Draft Helper allowed).
     document.querySelectorAll('.quick').forEach(box => {
-      const list = box.dataset.list;
+      const list = box.dataset.list, isPicks = list === 'myPicks';
       const input = box.querySelector('input'), sug = box.querySelector('.quick-sug');
       let sel = 0, matches = [];
-      const taken = () => new Set([...state.team, ...state.enemy].filter(Boolean));
-      const full = () => !state[list].includes(null);
+      const slots = () => (isPicks ? state.myPicks.slice(0, state.myPickCount) : state[list]);
+      const taken = () => new Set((isPicks ? slots() : [...state.team, ...state.enemy]).filter(Boolean));
+      const full = () => !slots().includes(null);
+      const after = () => { if (isPicks) changed(); else { save(); renderTeam(); } };
       const find = q => searchHeroes(q).filter(h => !taken().has(h.key));
       function show(msg) {
         const q = input.value.split(',').pop().trim();
@@ -1503,10 +1535,10 @@
               <img src="${imgIcon(h.key)}" alt="">${esc(h.name)}</button>`).join('');
       }
       function add(k) {
-        const i = state[list].indexOf(null);
+        const i = slots().indexOf(null);
         if (i < 0 || !byKey[k] || taken().has(k)) return false;
         state[list][i] = k;
-        save(); renderTeam();
+        after();
         return true;
       }
       input.addEventListener('input', () => { sel = 0; show(); });
@@ -1528,8 +1560,8 @@
           input.value = ''; sel = 0;
           show(missed.length ? (full() ? `Full: couldn't add ${missed.join(', ')}` : `No match for ${missed.join(', ')}`) : '');
         } else if (e.key === 'Backspace' && !input.value) {
-          const last = state[list].map((k, i) => (k ? i : -1)).filter(i => i >= 0).pop();
-          if (last !== undefined) { state[list][last] = null; save(); renderTeam(); show(); }
+          const last = slots().map((k, i) => (k ? i : -1)).filter(i => i >= 0).pop();
+          if (last !== undefined) { state[list][last] = null; after(); show(); }
         } else if (e.key === 'Escape') {
           e.stopPropagation(); input.value = ''; input.blur();
         }
@@ -1576,7 +1608,7 @@
     $('openWeights').addEventListener('click', () => { renderWeights(); dlg.showModal(); });
     $('closeWeights').addEventListener('click', () => dlg.close());
     dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-    ['weightSearch', 'weightOnlyMatching', 'weightOnlyChanged'].forEach(id => $(id).addEventListener('input', renderWeights));
+    ['weightSearch', 'weightOnlyMatching', 'weightOnlyChanged', 'weightSort'].forEach(id => $(id).addEventListener('input', renderWeights));
     $('weightList').addEventListener('click', e => {
       const b = e.target.closest('button[data-d]');
       if (!b) return;
@@ -1584,15 +1616,34 @@
       const cur = weightOf(byKey[k]);
       const d = +b.dataset.d;
       setWeight(k, cur + (cur < 1 || (cur === 1 && d < 0) ? 0.5 * d : d));
+      bulkUndo(null);
       changed();
     });
     $('weightList').addEventListener('change', e => {
-      if (e.target.matches('input')) { setWeight(e.target.closest('.wrow').dataset.k, e.target.value); changed(); }
+      if (e.target.matches('input')) { setWeight(e.target.closest('.wrow').dataset.k, e.target.value); bulkUndo(null); changed(); }
     });
-    $('weightsReset').addEventListener('click', () => { state.weights = {}; changed(); renderWeights(); });
-    $('weightsZero').addEventListener('click', () => { HEROES.forEach(h => setWeight(h.key, 0)); changed(); renderWeights(); });
-    $('weightsShownOne').addEventListener('click', () => { shownKeys().forEach(k => setWeight(k, 1)); changed(); renderWeights(); });
-    $('weightsShownZero').addEventListener('click', () => { shownKeys().forEach(k => setWeight(k, 0)); changed(); renderWeights(); });
+    // The buttons that change many weights at once can be taken back while the dialog is open.
+    // The mini-game's learning is saved too, since it re-anchors to changed weights.
+    let weightsBefore = null;
+    function bulkUndo(text) {
+      weightsBefore = text ? { weights: { ...state.weights }, game: state.game ? JSON.parse(JSON.stringify(state.game)) : null } : null;
+      $('weightsUndo').hidden = !text;
+      $('weightsUndoText').textContent = text || '';
+    }
+    const bulk = (text, fn) => () => { bulkUndo(text); fn(); changed(); renderWeights(); };
+    $('weightsReset').addEventListener('click', bulk('All weights reset to 1.', () => { state.weights = {}; }));
+    $('weightsZero').addEventListener('click', bulk('All weights set to 0.', () => HEROES.forEach(h => setWeight(h.key, 0))));
+    $('weightsShownOne').addEventListener('click', bulk('Shown heroes set to 1.', () => shownKeys().forEach(k => setWeight(k, 1))));
+    $('weightsShownZero').addEventListener('click', bulk('Shown heroes set to 0.', () => shownKeys().forEach(k => setWeight(k, 0))));
+    $('weightsUndoBtn').addEventListener('click', () => {
+      if (!weightsBefore) return;
+      state.weights = weightsBefore.weights;
+      const g = cleanGame(weightsBefore.game);
+      if (g) { state.game = g; game = g; }
+      bulkUndo(null);
+      changed(); renderWeights();
+    });
+    dlg.addEventListener('close', () => bulkUndo(null));
 
     // Preload the small icons used by the spin animation once the page is idle.
     const warm = () => HEROES.forEach(h => { const im = new Image(); im.src = imgIcon(h.key); });

@@ -18,10 +18,10 @@
   <div class="brand">
     <img src="icons/icon.svg?v=2" alt="" width="28" height="28">
     <h1>Dota Hero Picker</h1>
-    <span class="labels"><span class="version">v1.31</span><span class="patch">Patch 7.42</span></span>
+    <span class="labels"><span class="version">v1.4</span><span class="patch">Patch 7.42</span></span>
   </div>
   <div class="topbar-actions">
-    <span class="updated" id="updated" data-ts="2026-12-30T16:20:48Z"></span>
+    <span class="updated" id="updated" data-ts="2026-12-31T17:18:01Z"></span>
     <button class="btn ghost" id="installBtn" hidden>Install the App</button>
     <button class="btn ghost only-mobile" id="filtersToggle" aria-expanded="false">Filters <span id="filterBadge" class="badge" hidden></span></button>
   </div>
@@ -62,6 +62,7 @@
 
     <div class="sidebar-foot">
       <button class="btn ghost wide" id="clearFilters">Clear All Filters</button>
+      <button class="btn ghost wide" id="syncOpen" title="Sync your Hero Weights, mini-game learning, Your Picks and latest roll">Sync Across Devices</button>
       <label class="check"><input type="checkbox" id="suspense" checked> Suspense animation</label>
     </div>
   </aside>
@@ -89,20 +90,31 @@
           <button class="step" id="myPlus" aria-label="More pick slots">+</button>
         </div>
       </div>
-      <div id="mySlots" class="myslots"></div>
+      <div class="mypicks-body">
+        <div class="quick" data-list="myPicks">
+          <input class="quick-input" id="quick-picks" type="text" autocomplete="off" spellcheck="false" enterkeyhint="done"
+            aria-label="Quick add your picks" placeholder="Type a hero and press Enter" title="Enter adds the hero; Enter on an empty box closes it. Separate several with commas. Backspace on an empty box removes the last one.">
+          <div class="quick-sug" role="listbox"></div>
+        </div>
+        <div id="mySlots" class="myslots"></div>
+      </div>
     </section>
 
     <div class="results-bar" id="resultsBar">
-      <button class="btn" id="backBtn">← Return to Roll Menu</button>
+      <button class="btn" id="backBtn" aria-label="Return to Roll Menu"><span class="lbl-full">← Return to Roll Menu</span><span class="lbl-short">← Menu</span></button>
       <button class="btn roll again" id="againBtn"><span>Roll Again</span></button>
-      <button class="btn" id="addResultBtn" title="Add a hero you forgot to pick before rolling">+ Add a Hero</button>
+      <button class="btn" id="addResultBtn" title="Add a hero you forgot to pick before rolling" aria-label="Add a Hero"><span class="lbl-full">+ Add a Hero</span><span class="lbl-short">+ Add</span></button>
       <div class="progress" id="rollProgress" hidden><i></i></div>
+      <button class="btn ghost" id="toDraft" aria-label="Draft Helper"><span class="lbl-full">Draft Helper ↓</span><span class="lbl-short">Draft ↓</span></button>
+    </div>
+    <div class="results-info">
+      <span class="results-hint" id="resultsHint"></span>
       <div class="legend" aria-label="Highlight key">
         <span class="lg-filter">Filtered</span>
         <span class="lg-play">Playable (<b id="legendPlay">3</b>+)</span>
         <span class="lg-need">Team Needs</span>
+        <span class="lg-counter">Counterpick</span>
       </div>
-      <button class="btn ghost" id="toDraft">Draft Helper ↓</button>
     </div>
 
     <section id="prevRoll" class="prev-roll" hidden>
@@ -126,7 +138,6 @@
       <div id="wyrHeroes" class="wyr-heroes"></div>
       <div class="wyr-foot">
         <span class="muted small">Your choices slowly tune your Hero Weights.</span>
-        <button class="btn ghost" id="syncOpen">Sync Across Devices</button>
         <button class="btn ghost" id="wyrUndo" disabled>Undo</button>
         <button class="btn ghost" id="wyrTie">Can't Decide</button>
         <button class="btn ghost" id="wyrSkip">Show Me Others</button>
@@ -135,15 +146,14 @@
 
     <div id="notice" class="notice" hidden></div>
     <div id="emptyState" class="empty">
-      <p>Set your filters, choose how many heroes, then press <strong>Roll the Heroes</strong>.</p>
-      <p class="muted">Tip: press <kbd>Space</kbd> or <kbd>Enter</kbd> to roll.</p>
+      <p>Set your filters, choose how many heroes, then press <strong>Roll the Heroes</strong>. <span class="muted kbd-tip">Tip: press <kbd>Space</kbd> or <kbd>Enter</kbd> to roll.</span></p>
     </div>
     <div id="results" class="results"></div>
 
     <section id="draft" class="draft">
       <div class="draft-head">
         <h2>Draft Helper</h2>
-        <span class="hint">Your team vs. the enemy team</span>
+        <span class="hint">Your team vs. the enemy team. <span class="hint-good">Teal</span> favors you, <span class="hint-bad">orange</span> favors them.</span>
       </div>
       <div class="draft-cols">
         <div class="dcol mine">
@@ -180,12 +190,14 @@
     <input type="search" id="weightSearch" placeholder="Search heroes…" autocomplete="off">
     <label class="check"><input type="checkbox" id="weightOnlyMatching"> Only heroes matching filters</label>
     <label class="check"><input type="checkbox" id="weightOnlyChanged"> Only changed weights</label>
+    <label class="check"><input type="checkbox" id="weightSort"> Sort by weight</label>
   </div>
   <div class="dialog-tools">
     <button class="btn ghost" id="weightsReset">Reset All to 1</button>
     <button class="btn ghost" id="weightsZero">Set All to 0</button>
     <button class="btn ghost" id="weightsShownOne">Set Shown to 1</button>
     <button class="btn ghost" id="weightsShownZero">Set Shown to 0</button>
+    <span class="weights-undo" id="weightsUndo" hidden><span id="weightsUndoText"></span><button class="btn" id="weightsUndoBtn">Undo</button></span>
   </div>
   <div id="weightList" class="weight-list"></div>
 </dialog>
@@ -195,7 +207,7 @@
     <h2>Sync Across Devices</h2>
     <button class="icon-btn" id="closeSync" aria-label="Close">✕</button>
   </div>
-  <p class="muted small">Keeps your Hero Weights and what the mini-game has learned the same on your desktop and phone. They're saved in a private gist on your GitHub account.</p>
+  <p class="muted small">Keeps your Hero Weights, what the mini-game has learned, Your Picks and your latest roll the same on your desktop and phone. They're saved in a private gist on your GitHub account.</p>
   <div id="syncSetup">
     <ol class="sync-steps">
       <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Dota%20Hero%20Picker%20sync" target="_blank" rel="noopener">Create a GitHub Token</a> with only the <b>gist</b> permission (it's already ticked). Pick an expiration, then press Generate token and copy it.</li>
@@ -230,6 +242,7 @@
 
 <footer class="footer">
   Role data based on Valve's official hero roles, rescaled to 5 and adjusted for the 7.41/7.42 meta. Hero images © Valve. Not affiliated with Valve.
+  <p class="updated-foot" id="updatedFoot"></p>
 </footer>
 
 <script src="heroes.js"></script>
